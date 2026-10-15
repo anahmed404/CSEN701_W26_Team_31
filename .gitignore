@@ -1,0 +1,50 @@
+# --- Build outputs and directories ---
+build/
+bin/
+out/
+cmake-build-*/
+
+# --- CMake build files ---
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+cmake_install.cmake
+Makefile
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+_deps/
+
+# --- Pico toolchain compiled binaries & artifacts ---
+*.elf
+*.bin
+*.hex
+*.uf2
+*.map
+*.dis
+*.d
+*.o
+*.obj
+*.a
+*.lib
+
+# --- VS Code workspace artifacts ---
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/c_cpp_properties.json
+
+# --- CLion / JetBrains IDE ---
+.idea/
+
+# --- Operating System artifacts ---
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Local secrets & config ---
+*.local
+wifi_credentials.h

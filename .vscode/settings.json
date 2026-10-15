@@ -1,0 +1,10 @@
+{
+    "cmake.environment": {
+        "PICO_BOARD": "pico_w"
+    },
+    "cmake.configureOnOpen": true,
+    "files.associations": {
+        "*.h": "c",
+        "*.c": "c"
+    }
+}
