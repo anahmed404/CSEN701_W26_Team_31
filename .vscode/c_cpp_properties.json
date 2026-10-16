@@ -1,0 +1,19 @@
+{
+    "configurations": [
+        {
+            "name": "Pico W",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "${userHome}/.pico-sdk/sdk/**"
+            ],
+            "defines": [
+                "PICO_BOARD=pico_w"
+            ],
+            "compilerPath": "${userHome}/.pico-sdk/toolchain/14_2_Rel1/bin/arm-none-eabi-gcc.exe",
+            "cStandard": "c11",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-gcc-arm"
+        }
+    ],
+    "version": 4
+}
