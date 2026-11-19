@@ -34,9 +34,9 @@ pico_sdk_init()
 add_executable(MS_02_Project
     main.c
     web_interface/web_server.c
+    dc_motor/dc_motor.c
     # Add other teammate source files here as they are implemented:
     # servo/servo.c
-    # dc_motor/dc_motor.c
     # ultrasonic/ultrasonic.c
     # lcd_i2c/lcd_i2c.c
     # peripherals/peripherals.c
@@ -72,6 +72,31 @@ target_include_directories(MS_02_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
     ${CMAKE_CURRENT_LIST_DIR}/peripherals
 )
+
+# Separate dummy actuator test executable. Build/flash this UF2 instead of
+# MS_02_Project while validating the DC motor.
+add_executable(test_dc_motor
+    dc_motor/test_dc_motor.c
+    dc_motor/dc_motor.c
+)
+
+pico_set_program_name(test_dc_motor "test_dc_motor")
+pico_set_program_version(test_dc_motor "0.1")
+pico_enable_stdio_uart(test_dc_motor 0)
+pico_enable_stdio_usb(test_dc_motor 1)
+
+target_link_libraries(test_dc_motor
+    pico_stdlib
+    hardware_pwm
+    hardware_gpio
+)
+
+target_include_directories(test_dc_motor PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+)
+
+pico_add_extra_outputs(test_dc_motor)
 
 # Generate UF2 and bin outputs
 pico_add_extra_outputs(MS_02_Project)
