@@ -43,5 +43,13 @@
     "raspberry-pi-pico.useCmakeTools": true,
     "raspberry-pi-pico.cmakePath": "${HOME}/.pico-sdk/cmake/v4.3.4/bin/cmake",
     "raspberry-pi-pico.ninjaPath": "${HOME}/.pico-sdk/ninja/v1.13.2/ninja",
-    "cmake.sourceDirectory": "${workspaceFolder}/MS_01/MS_01_Team_31_Code"
+    "cmake.sourceDirectory": "${workspaceFolder}/MS_02/MS_02_Team_31_Code",
+    "editor.formatOnSave": false,
+    "C_Cpp.formatting": "disabled",
+    "[c]": {
+        "editor.formatOnSave": false
+    },
+    "[cpp]": {
+        "editor.formatOnSave": false
+    }
 }
