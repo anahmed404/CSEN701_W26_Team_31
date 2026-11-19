@@ -71,6 +71,11 @@ target_include_directories(MS_02_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/ultrasonic
     ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
     ${CMAKE_CURRENT_LIST_DIR}/peripherals
+    ${CMAKE_CURRENT_LIST_DIR}/reward
+    ${CMAKE_CURRENT_LIST_DIR}/limit_switch
+    ${CMAKE_CURRENT_LIST_DIR}/push_button
+    ${CMAKE_CURRENT_LIST_DIR}/rgb_led
+    ${CMAKE_CURRENT_LIST_DIR}/passive_buzzer
 )
 
 # Separate dummy actuator test executable. Build/flash this UF2 instead of
@@ -122,6 +127,44 @@ target_compile_definitions(test_rgb_led PRIVATE
 )
 add_component_test(passive_buzzer hardware_clocks hardware_pwm)
 add_component_test(potentiometer hardware_adc)
+add_component_test(ultrasonic)
+
+# Subsystem 5: reward release (Servo 3 + RGB blue + victory jingle).
+add_library(reward STATIC reward/reward.c)
+target_include_directories(reward PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/reward
+)
+target_link_libraries(reward PRIVATE
+    pico_stdlib
+    hardware_pwm
+    rgb_led
+    passive_buzzer
+)
+
+add_executable(test_reward reward/test_reward.c)
+target_link_libraries(test_reward PRIVATE
+    pico_stdlib
+    reward
+    rgb_led
+    passive_buzzer
+    hardware_pwm
+    hardware_clocks
+)
+pico_enable_stdio_uart(test_reward 0)
+pico_enable_stdio_usb(test_reward 1)
+pico_add_extra_outputs(test_reward)
+
+# Wire Tawfik modules into the main MS_02 firmware.
+target_link_libraries(MS_02_Project PRIVATE
+    reward
+    ultrasonic
+    limit_switch
+    push_button
+    rgb_led
+    passive_buzzer
+    hardware_pwm
+    hardware_clocks
+)
 
 # Combined breadboard test uses the same drivers as the individual tests.
 add_executable(test_components peripherals/test_components.c)

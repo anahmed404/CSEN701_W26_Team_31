@@ -232,7 +232,7 @@ void web_server_send_tunnel_info(int tunnel, float distance_cm){
 
 void web_server_send_hit_updates(int current, int target){
     char json_buffer[64];
-    int remaining = (target - current) >=0 ? (target - remaining) : 0;
+    int remaining = (target - current) >= 0 ? (target - current) : 0;
     const char *json_data = "{\"type\":\"hits\",\"current\":%i,\"target\":%i,\"remaining\":%i}";
     snprintf(json_buffer, sizeof(json_buffer), json_data, current, target, remaining);
     send_ws_data(json_buffer);
