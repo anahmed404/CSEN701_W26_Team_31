@@ -98,5 +98,42 @@ target_include_directories(test_dc_motor PRIVATE
 
 pico_add_extra_outputs(test_dc_motor)
 
+option(COMPONENT_TEST_COMMON_ANODE "Use a common-anode RGB LED in the bench test" OFF)
+
+function(add_component_test component)
+    add_library(${component} STATIC ${component}/${component}.c)
+    target_include_directories(${component} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/${component})
+    target_link_libraries(${component} PRIVATE pico_stdlib ${ARGN})
+
+    add_executable(test_${component} ${component}/test_${component}.c)
+    target_link_libraries(test_${component} PRIVATE pico_stdlib ${component})
+    pico_enable_stdio_uart(test_${component} 0)
+    pico_enable_stdio_usb(test_${component} 1)
+    pico_add_extra_outputs(test_${component})
+endfunction()
+
+add_component_test(push_button)
+target_include_directories(push_button PRIVATE peripherals)
+add_component_test(limit_switch)
+target_include_directories(limit_switch PRIVATE peripherals)
+add_component_test(rgb_led)
+target_compile_definitions(test_rgb_led PRIVATE
+    COMPONENT_TEST_COMMON_ANODE=$<BOOL:${COMPONENT_TEST_COMMON_ANODE}>
+)
+add_component_test(passive_buzzer hardware_clocks hardware_pwm)
+add_component_test(potentiometer hardware_adc)
+
+# Combined breadboard test uses the same drivers as the individual tests.
+add_executable(test_components peripherals/test_components.c)
+target_compile_definitions(test_components PRIVATE
+    COMPONENT_TEST_COMMON_ANODE=$<BOOL:${COMPONENT_TEST_COMMON_ANODE}>
+)
+target_link_libraries(test_components PRIVATE
+    pico_stdlib push_button limit_switch rgb_led passive_buzzer potentiometer
+)
+pico_enable_stdio_uart(test_components 0)
+pico_enable_stdio_usb(test_components 1)
+pico_add_extra_outputs(test_components)
+
 # Generate UF2 and bin outputs
 pico_add_extra_outputs(MS_02_Project)
