@@ -3,3 +3,4 @@
 .cache/
 **/.cache/
 !.vscode/*
+MS02_CONTEXT.md
