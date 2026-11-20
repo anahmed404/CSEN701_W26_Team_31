@@ -1,5 +1,4 @@
-# Generated Cmake Pico project file
-
+# Generated CMake Pico project file for Milestone 2
 cmake_minimum_required(VERSION 3.13)
 
 set(CMAKE_C_STANDARD 11)
@@ -20,41 +19,169 @@ if (EXISTS ${picoVscode})
     include(${picoVscode})
 endif()
 # ====================================================================================
+
 set(PICO_BOARD pico_w CACHE STRING "Board type")
 
-# Pull in Raspberry Pi Pico SDK (must be before project)
+# Pull in Raspberry Pi Pico SDK
 include(pico_sdk_import.cmake)
 
-project(MS_02 C CXX ASM)
+project(MS_02_Project C CXX ASM)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
-# Application (main.c) + one .c per driver (HAL layer)
-add_executable(MS_02
-        main.c
-        dc_motor.c
-        ultrasonic.c
-        lcd_i2c.c
+# Add executable with source files
+add_executable(MS_02_Project
+    main.c
+    web_interface/web_server.c
+    dc_motor/dc_motor.c
+    # Add other teammate source files here as they are implemented:
+    # servo/servo.c
+    # ultrasonic/ultrasonic.c
+    # lcd_i2c/lcd_i2c.c
+    # peripherals/peripherals.c
 )
 
-pico_set_program_name(MS_02 "MS_02")
-pico_set_program_version(MS_02 "0.1")
+pico_set_program_name(MS_02_Project "MS_02_Project")
+pico_set_program_version(MS_02_Project "0.2")
 
-# printf goes over USB, not UART
-pico_enable_stdio_uart(MS_02 0)
-pico_enable_stdio_usb(MS_02 1)
+# Enable USB serial output, disable UART
+pico_enable_stdio_uart(MS_02_Project 0)
+pico_enable_stdio_usb(MS_02_Project 1)
 
-# hardware_pwm: motor speed (ENA)   hardware_i2c: LCD backpack
-target_link_libraries(MS_02
-        pico_stdlib
-        hardware_pwm
-        hardware_i2c
-        pico_cyw43_arch_none)
-
-target_include_directories(MS_02 PRIVATE
-        ${CMAKE_CURRENT_LIST_DIR}
+# Link all required Pico libraries and drivers
+target_link_libraries(MS_02_Project PRIVATE
+    pico_stdlib
+    pico_cyw43_arch_lwip_threadsafe_background   # lwIP TCP/IP stack with background processing
+    pico_mbedtls                                 # SHA-1 and Base64 for WebSocket handshake
+    hardware_pwm                                 # Servos and DC Motor speed
+    hardware_i2c                                 # 16x2 LCD with I2C adapter
+    hardware_adc                                 # Potentiometer analog input
+    hardware_gpio                                # Buttons, LEDs, Limit Switch, Buzzer
+    hardware_timer                               # Precise timing (Ultrasonic sensor)
+    pico_mbedtls 
 )
 
-# Produce .uf2 / .hex / .bin alongside the .elf
-pico_add_extra_outputs(MS_02)
+# Include paths for all team modules
+target_include_directories(MS_02_Project PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/web_interface
+    ${CMAKE_CURRENT_LIST_DIR}/servo
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+    ${CMAKE_CURRENT_LIST_DIR}/ultrasonic
+    ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
+    ${CMAKE_CURRENT_LIST_DIR}/peripherals
+    ${CMAKE_CURRENT_LIST_DIR}/reward
+    ${CMAKE_CURRENT_LIST_DIR}/limit_switch
+    ${CMAKE_CURRENT_LIST_DIR}/push_button
+    ${CMAKE_CURRENT_LIST_DIR}/rgb_led
+    ${CMAKE_CURRENT_LIST_DIR}/passive_buzzer
+)
+
+# Separate dummy actuator test executable. Build/flash this UF2 instead of
+# MS_02_Project while validating the DC motor.
+add_executable(test_dc_motor
+    dc_motor/test_dc_motor.c
+    dc_motor/dc_motor.c
+)
+
+pico_set_program_name(test_dc_motor "test_dc_motor")
+pico_set_program_version(test_dc_motor "0.1")
+pico_enable_stdio_uart(test_dc_motor 0)
+pico_enable_stdio_usb(test_dc_motor 1)
+
+target_link_libraries(test_dc_motor
+    pico_stdlib
+    hardware_pwm
+    hardware_gpio
+)
+
+target_include_directories(test_dc_motor PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+)
+
+pico_add_extra_outputs(test_dc_motor)
+
+option(COMPONENT_TEST_COMMON_ANODE "Use a common-anode RGB LED in the bench test" OFF)
+
+function(add_component_test component)
+    add_library(${component} STATIC ${component}/${component}.c)
+    target_include_directories(${component} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/${component})
+    target_link_libraries(${component} PRIVATE pico_stdlib ${ARGN})
+
+    add_executable(test_${component} ${component}/test_${component}.c)
+    target_link_libraries(test_${component} PRIVATE pico_stdlib ${component})
+    pico_enable_stdio_uart(test_${component} 0)
+    pico_enable_stdio_usb(test_${component} 1)
+    pico_add_extra_outputs(test_${component})
+endfunction()
+
+add_component_test(push_button)
+target_include_directories(push_button PRIVATE peripherals)
+add_component_test(limit_switch)
+target_include_directories(limit_switch PRIVATE peripherals)
+add_component_test(rgb_led)
+target_compile_definitions(test_rgb_led PRIVATE
+    COMPONENT_TEST_COMMON_ANODE=$<BOOL:${COMPONENT_TEST_COMMON_ANODE}>
+)
+add_component_test(passive_buzzer hardware_clocks hardware_pwm)
+add_component_test(potentiometer hardware_adc)
+add_component_test(ultrasonic)
+# 16x2 LCD over I2C (PCF8574). lcd_i2c.h includes hardware/i2c.h, so the
+# test program needs hardware_i2c too (add_component_test links it privately).
+add_component_test(lcd_i2c hardware_i2c)
+target_link_libraries(test_lcd_i2c PRIVATE hardware_i2c)
+
+# Subsystem 5: reward release (Servo 3 + RGB blue + victory jingle).
+add_library(reward STATIC reward/reward.c)
+target_include_directories(reward PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/reward
+)
+target_link_libraries(reward PRIVATE
+    pico_stdlib
+    hardware_pwm
+    rgb_led
+    passive_buzzer
+)
+
+add_executable(test_reward reward/test_reward.c)
+target_link_libraries(test_reward PRIVATE
+    pico_stdlib
+    reward
+    rgb_led
+    passive_buzzer
+    hardware_pwm
+    hardware_clocks
+)
+pico_enable_stdio_uart(test_reward 0)
+pico_enable_stdio_usb(test_reward 1)
+pico_add_extra_outputs(test_reward)
+
+# Wire Tawfik modules into the main MS_02 firmware.
+target_link_libraries(MS_02_Project PRIVATE
+    reward
+    ultrasonic
+    limit_switch
+    push_button
+    rgb_led
+    passive_buzzer
+    lcd_i2c
+    hardware_pwm
+    hardware_clocks
+)
+
+# Combined breadboard test uses the same drivers as the individual tests.
+add_executable(test_components peripherals/test_components.c)
+target_compile_definitions(test_components PRIVATE
+    COMPONENT_TEST_COMMON_ANODE=$<BOOL:${COMPONENT_TEST_COMMON_ANODE}>
+)
+target_link_libraries(test_components PRIVATE
+    pico_stdlib push_button limit_switch rgb_led passive_buzzer potentiometer
+)
+pico_enable_stdio_uart(test_components 0)
+pico_enable_stdio_usb(test_components 1)
+pico_add_extra_outputs(test_components)
+
+# Generate UF2 and bin outputs
+pico_add_extra_outputs(MS_02_Project)

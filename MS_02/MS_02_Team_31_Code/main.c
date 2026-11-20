@@ -1,36 +1,71 @@
-// main.c - MS2 test program for the LCD + I2C driver (application layer)
-// Talks only to the driver; never touches pins or SDK hardware calls directly.
 #include <stdio.h>
+
+#include "limit_switch.h"
 #include "pico/stdlib.h"
-#include "lcd_i2c.h"
+#include "push_button.h"
+#include "reward.h"
+#include "ultrasonic.h"
+#include "web_server.h"
 
-int main(void) {
+static void on_hits_changed(uint8_t current, uint8_t target)
+{
+    web_server_send_hit_updates((int)current, (int)target);
+}
+
+int main(void)
+{
     stdio_init_all();
-    sleep_ms(2000);                     // give the USB serial monitor time to connect
-
-    lcd_i2c_scan();                     // 1. which address does the backpack use?
-    lcd_init();                         // 2. start the LCD
-
-    lcd_print_line(0, "TEAM 31 - MS2");  // 3. text on both rows
-    lcd_print_line(1, "LCD TEST");
     sleep_ms(2000);
 
-    lcd_clear();                        // 4. cursor positioning
-    lcd_set_cursor(1, 5);
-    lcd_print("CURSOR");
-    sleep_ms(2000);
+    printf("=== Starting Milestone 2 System ===\n");
 
-    for (int i = 0; i < 3; i++) {       // 5. backlight blink x3
-        lcd_backlight(false); sleep_ms(300);
-        lcd_backlight(true);  sleep_ms(300);
+    if (!init_web_server("Ballistic_Calibrator", "12345678")) {
+        printf("Failed to initialize web server!\n");
+        return -1;
     }
+    printf("Web server running at IP: %s\n", web_server_get_ip());
 
-    lcd_print_line(0, "COUNTER:");      // 6. live updating value (no flicker)
-    char line[17];                      // 16 chars + '\0'
-    int count = 0;
+    Ultrasonic_Init();
+    LimitSwitch_Init();
+    PushButton_Init();
+    Reward_Init();
+    Reward_SetHitsChangedCallback(on_hits_changed);
+
+    bool prev_limit = false;
+    bool prev_reset = false;
+
     while (true) {
-        snprintf(line, sizeof line, "%d", count++);
-        lcd_print_line(1, line);
-        sleep_ms(500);
+        int code = web_server_get_4_digit_code();
+        if (code >= 0) {
+            int d1 = code / 1000;
+            int d2 = (code / 100) % 10;
+            if (d2 < 1) {
+                d2 = 1;
+            }
+            Reward_SetRequiredHits((uint8_t)d2);
+            printf("Clue accepted: D1=%d D2=%d (hits required)\n", d1, d2);
+        }
+
+        bool limit = LimitSwitch_IsPressed();
+        if (limit && !prev_limit) {
+            Reward_HitResult result = Reward_RegisterHit();
+            if (result != REWARD_HIT_IGNORED) {
+                printf("Hit registered: %u / %u\n",
+                       (unsigned)Reward_GetHits(),
+                       (unsigned)Reward_GetRequiredHits());
+            }
+        }
+        prev_limit = limit;
+
+        // Button 2 = reset (closes reward box, clears hit counter)
+        bool reset = PushButton_IsPressed(PUSH_BUTTON_2_PIN);
+        if (reset && !prev_reset) {
+            Reward_Reset();
+            printf("System reset (reward)\n");
+        }
+        prev_reset = reset;
+
+        Reward_Poll();
+        sleep_ms(1);
     }
 }
