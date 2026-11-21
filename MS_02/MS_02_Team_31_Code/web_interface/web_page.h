@@ -1,4 +1,4 @@
-﻿#ifndef WEB_PAGE_H
+#ifndef WEB_PAGE_H
 #define WEB_PAGE_H
 
 static const char INDEX_HTML[] =
@@ -363,7 +363,7 @@ static const char INDEX_HTML[] =
 "          else if (data.type === \"hits\") {\n"
 "            document.getElementById(\"hits-val\").textContent = `${data.current} / ${data.target}`;\n"
 "            document.getElementById(\"rem-val\").textContent = data.remaining;\n"
-"            if (data.remaining <= 0) {\n"
+"            if (data.target > 0 && data.remaining <= 0) {\n"
 "              document.getElementById(\"calibrated-banner\").classList.add(\"show\");\n"
 "            } else {\n"
 "              document.getElementById(\"calibrated-banner\").classList.remove(\"show\");\n"

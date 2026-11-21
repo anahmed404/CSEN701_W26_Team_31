@@ -14,9 +14,9 @@
 #include "mbedtls/base64.h"
 
 static struct tcp_pcb *ws_client = NULL;
-static bool shoot_requested = false;
-static bool code_received = false;
-static int received_4_digit_code = 0;
+static volatile bool shoot_requested = false;
+static volatile bool code_received = false;
+static volatile int received_4_digit_code = 0;
 // initializations
 
 void handle_websocket_handhsake(struct tcp_pcb *tpcb, const char *request){
@@ -28,7 +28,9 @@ void handle_websocket_handhsake(struct tcp_pcb *tpcb, const char *request){
     }
 
     char client_key[32];
-    sscanf(start_security_key_ptr, "%31[^\r\n]", client_key); // Reads up to \r or \n
+    if (sscanf(start_security_key_ptr, "%31[^\r\n]", client_key) != 1) {
+        return;
+    }
     
     char server_key[128];
     snprintf(server_key, sizeof(server_key), "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", client_key);
@@ -52,14 +54,22 @@ void handle_websocket_handhsake(struct tcp_pcb *tpcb, const char *request){
     tcp_write(tpcb, response, resp_len, TCP_WRITE_FLAG_COPY);
     tcp_output(tpcb);
 
+    if (ws_client != NULL && ws_client != tpcb) {
+        tcp_arg(ws_client, NULL);
+        tcp_close(ws_client);
+    }
     ws_client = tpcb;
 }
 
-static bool decode_ws_frame(const uint8_t *raw, u16_t raw_len, char *out_msg, size_t max_len) {
+static bool decode_ws_frame(const uint8_t *raw, u16_t raw_len, char *out_msg, size_t max_len, bool *is_close) {
+    *is_close = false;
     if (raw_len < 2) return false;
 
     uint8_t opcode = raw[0] & 0x0F;
-    if (opcode == 0x8) return false; // Client sent a WebSocket Close frame
+    if (opcode == 0x8) {
+        *is_close = true;
+        return false; // Client sent a WebSocket Close frame
+    }
 
     bool is_masked = (raw[1] & 0x80) != 0;
     uint8_t payload_len = raw[1] & 0x7F;
@@ -95,13 +105,17 @@ static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, e
         pbuf_copy_partial(p, raw, raw_len, 0);
 
         char msg[128];
-        if (decode_ws_frame(raw, raw_len, msg, sizeof(msg))) {
+        bool is_close = false;
+        if (decode_ws_frame(raw, raw_len, msg, sizeof(msg), &is_close)) {
             if (strcmp(msg, "SHOOT") == 0) {
                 shoot_requested = true;
             } else if (strncmp(msg, "CODE:", 5) == 0) {
                 received_4_digit_code = atoi(msg + 5);
                 code_received = true;
             }
+        } else if (is_close) {
+            ws_client = NULL;
+            tcp_close(tpcb);
         }
         pbuf_free(p);
         return ERR_OK;
@@ -134,12 +148,15 @@ static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, e
 
 static void on_client_error(void *arg, err_t err){
     printf("Client error: %d\n", err);
-    ws_client = NULL;
+    if ((struct tcp_pcb *)arg == ws_client) {
+        ws_client = NULL;
+    }
 }
 
 static err_t on_client_connect(void *arg, struct tcp_pcb *new_pcb, err_t err){
     if(err!=ERR_OK || new_pcb==NULL) return ERR_VAL;
 
+    tcp_arg(new_pcb, new_pcb);
     tcp_recv(new_pcb, on_data_received);
     tcp_err(new_pcb, on_client_error);
 
@@ -173,8 +190,10 @@ bool init_web_server(const char *ssid, const char *password) {
     }
     printf("Connected to wifi. IP: %s\n", web_server_get_ip());
 
+    cyw43_arch_lwip_begin();
     struct tcp_pcb *server_pcb = tcp_new();
     if(server_pcb == NULL){
+        cyw43_arch_lwip_end();
         printf("Couldn't allocate tcp socket\n");
         return false;
     }
@@ -183,33 +202,41 @@ bool init_web_server(const char *ssid, const char *password) {
     if(err!=ERR_OK){
         printf("Couldn't bind to port 80\n");
         tcp_close(server_pcb);
+        cyw43_arch_lwip_end();
         return false;
     }
 
     server_pcb = tcp_listen(server_pcb);
-    if(!server_pcb) return false;
+    if(!server_pcb) {
+        cyw43_arch_lwip_end();
+        return false;
+    }
 
     tcp_accept(server_pcb, on_client_connect);
+    cyw43_arch_lwip_end();
 
     return true;
 }
 
 // Outgoing from server to client
 
-static void send_ws_data(const char  *text){
-    if(!ws_client || !text) return;
+static void send_ws_data(const char *text){
+    if(!text) return;
 
     size_t len = strlen(text);
-    if(len>126) return;
+    if(len > 125) return;
 
     uint8_t frame[128];
     frame[0] = 0x81;          // FIN + Text opcode
     frame[1] = (uint8_t)len;  // Unmasked payload length
-    memcpy(&frame[2], text, len); // Lock lwIP because this is called from main.c, not a callback
+    memcpy(&frame[2], text, len);
 
     cyw43_arch_lwip_begin();
-    tcp_write(ws_client, frame, len + 2, TCP_WRITE_FLAG_COPY);
-    tcp_output(ws_client);
+    if (ws_client != NULL) {
+        if (tcp_write(ws_client, frame, (u16_t)(len + 2), TCP_WRITE_FLAG_COPY) == ERR_OK) {
+            tcp_output(ws_client);
+        }
+    }
     cyw43_arch_lwip_end();
 }
 
@@ -241,17 +268,20 @@ void web_server_send_hit_updates(int current, int target){
 // incoming from client to server
 
 bool web_server_is_shoot_requested(void) {
-    if (shoot_requested) {
-        shoot_requested = false; // Clear so it only triggers once per click
-        return true;
-    }
-    return false;
+    cyw43_arch_lwip_begin();
+    bool requested = shoot_requested;
+    shoot_requested = false; // Clear so it only triggers once per click
+    cyw43_arch_lwip_end();
+    return requested;
 }
 
 int web_server_get_4_digit_code(void) {
+    cyw43_arch_lwip_begin();
+    int code = -1;
     if (code_received) {
         code_received = false; // Clear so main.c only processes it once
-        return received_4_digit_code;
+        code = received_4_digit_code;
     }
-    return -1;
+    cyw43_arch_lwip_end();
+    return code;
 }

@@ -359,7 +359,7 @@
           else if (data.type === "hits") {
             document.getElementById("hits-val").textContent = `${data.current} / ${data.target}`;
             document.getElementById("rem-val").textContent = data.remaining;
-            if (data.remaining <= 0) {
+            if (data.target > 0 && data.remaining <= 0) {
               document.getElementById("calibrated-banner").classList.add("show");
             } else {
               document.getElementById("calibrated-banner").classList.remove("show");

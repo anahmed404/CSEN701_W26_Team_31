@@ -35,8 +35,9 @@ add_executable(MS_02_Project
     main.c
     web_interface/web_server.c
     dc_motor/dc_motor.c
+    servo/servo.c
+    launcher/launcher.c
     # Add other teammate source files here as they are implemented:
-    # servo/servo.c
     # ultrasonic/ultrasonic.c
     # lcd_i2c/lcd_i2c.c
     # peripherals/peripherals.c
@@ -59,7 +60,6 @@ target_link_libraries(MS_02_Project PRIVATE
     hardware_adc                                 # Potentiometer analog input
     hardware_gpio                                # Buttons, LEDs, Limit Switch, Buzzer
     hardware_timer                               # Precise timing (Ultrasonic sensor)
-    pico_mbedtls 
 )
 
 # Include paths for all team modules
@@ -67,6 +67,7 @@ target_include_directories(MS_02_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/web_interface
     ${CMAKE_CURRENT_LIST_DIR}/servo
+    ${CMAKE_CURRENT_LIST_DIR}/launcher
     ${CMAKE_CURRENT_LIST_DIR}/dc_motor
     ${CMAKE_CURRENT_LIST_DIR}/ultrasonic
     ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
@@ -167,6 +168,7 @@ target_link_libraries(MS_02_Project PRIVATE
     rgb_led
     passive_buzzer
     lcd_i2c
+    potentiometer
     hardware_pwm
     hardware_clocks
 )
