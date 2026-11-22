@@ -13,13 +13,36 @@
 #include "mbedtls/sha1.h"
 #include "mbedtls/base64.h"
 
+typedef struct {
+    struct tcp_pcb *pcb;
+    const char *data;
+    size_t len;
+    size_t sent;
+} conn_ctx_t;
+
 static struct tcp_pcb *ws_client = NULL;
+static conn_ctx_t *ws_ctx = NULL;
 static volatile bool shoot_requested = false;
 static volatile bool code_received = false;
 static volatile int received_4_digit_code = 0;
+
+static void close_conn(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
+    if (tpcb != NULL) {
+        tcp_arg(tpcb, NULL);
+        tcp_recv(tpcb, NULL);
+        tcp_sent(tpcb, NULL);
+        tcp_err(tpcb, NULL);
+        if (tpcb == ws_client) {
+            ws_client = NULL;
+            ws_ctx = NULL;
+        }
+        tcp_close(tpcb);
+    }
+    free(ctx);
+}
 // initializations
 
-void handle_websocket_handhsake(struct tcp_pcb *tpcb, const char *request){
+void handle_websocket_handhsake(struct tcp_pcb *tpcb, conn_ctx_t *ctx, const char *request){
     char *start_security_key_ptr = strstr(request, "Sec-WebSocket-Key: ");
     if (start_security_key_ptr != NULL) {
         start_security_key_ptr += strlen("Sec-WebSocket-Key: ");
@@ -55,10 +78,10 @@ void handle_websocket_handhsake(struct tcp_pcb *tpcb, const char *request){
     tcp_output(tpcb);
 
     if (ws_client != NULL && ws_client != tpcb) {
-        tcp_arg(ws_client, NULL);
-        tcp_close(ws_client);
+        close_conn(ws_client, ws_ctx);
     }
     ws_client = tpcb;
+    ws_ctx = ctx;
 }
 
 static bool decode_ws_frame(const uint8_t *raw, u16_t raw_len, char *out_msg, size_t max_len, bool *is_close) {
@@ -88,12 +111,48 @@ static bool decode_ws_frame(const uint8_t *raw, u16_t raw_len, char *out_msg, si
 }
 
 
+static void http_send_more(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
+    while (ctx->sent < ctx->len) {
+        u16_t avail = tcp_sndbuf(tpcb);
+        if (avail == 0) {
+            break;
+        }
+        size_t rem = ctx->len - ctx->sent;
+        u16_t chunk = (rem < avail) ? (u16_t)rem : avail;
+        if (chunk > 1460) {
+            chunk = 1460;
+        }
+        err_t werr = tcp_write(tpcb, ctx->data + ctx->sent, chunk, 0);
+        if (werr == ERR_MEM) {
+            break;
+        }
+        if (werr != ERR_OK) {
+            close_conn(tpcb, ctx);
+            return;
+        }
+        ctx->sent += chunk;
+    }
+    tcp_output(tpcb);
+    if (ctx->sent >= ctx->len) {
+        close_conn(tpcb, ctx);
+    }
+}
+
+static err_t on_http_sent(void *arg, struct tcp_pcb *tpcb, u16_t len) {
+    (void)len;
+    conn_ctx_t *ctx = (conn_ctx_t *)arg;
+    if (ctx != NULL && ctx->data != NULL) {
+        http_send_more(tpcb, ctx);
+    }
+    return ERR_OK;
+}
+
 static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err){
+    conn_ctx_t *ctx = (conn_ctx_t *)arg;
     if(err!=ERR_OK || tpcb==NULL) return ERR_VAL;
 
     if(p == NULL){
-        if(tpcb == ws_client) ws_client = NULL;
-        tcp_close(tpcb);
+        close_conn(tpcb, ctx);
         return ERR_OK;
     }
 
@@ -114,49 +173,78 @@ static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, e
                 code_received = true;
             }
         } else if (is_close) {
-            ws_client = NULL;
-            tcp_close(tpcb);
+            close_conn(tpcb, ctx);
         }
         pbuf_free(p);
         return ERR_OK;
     }
 
     char buf[1024];
-    u16_t len = (p->tot_len < sizeof(buf) - 1) ? p->tot_len : sizeof(buf) - 1; pbuf_copy_partial(p, buf, len, 0);
+    u16_t len = (p->tot_len < sizeof(buf) - 1) ? p->tot_len : sizeof(buf) - 1;
+    pbuf_copy_partial(p, buf, len, 0);
     buf[len] = '\0';
+    pbuf_free(p);
+
     if(strstr(buf, "Upgrade: websocket") != NULL){
-        handle_websocket_handhsake(tpcb, buf);
-    }
-    else{
+        handle_websocket_handhsake(tpcb, ctx, buf);
+    } else if (strncmp(buf, "GET /favicon.ico", 16) == 0) {
+        static const char not_found[] =
+            "HTTP/1.1 204 No Content\r\n"
+            "Connection: close\r\n\r\n";
+        tcp_write(tpcb, not_found, sizeof(not_found) - 1, TCP_WRITE_FLAG_COPY);
+        tcp_output(tpcb);
+        close_conn(tpcb, ctx);
+    } else {
         size_t html_len = sizeof(INDEX_HTML) - 1;
         char header[128];
         int hlen = snprintf(header, sizeof(header),
             "HTTP/1.1 200 OK\r\n"
-            "Content-Type: text/html\r\n"
+            "Content-Type: text/html; charset=utf-8\r\n"
             "Content-Length: %zu\r\n"
             "Connection: close\r\n\r\n",
             html_len);
-        tcp_write(tpcb, header, hlen, TCP_WRITE_FLAG_COPY);
-        tcp_write(tpcb, INDEX_HTML, html_len, 0);
-        tcp_output(tpcb);
-        tcp_close(tpcb);
+        if (tcp_write(tpcb, header, (u16_t)hlen, TCP_WRITE_FLAG_COPY) != ERR_OK) {
+            close_conn(tpcb, ctx);
+            return ERR_OK;
+        }
+        if (ctx != NULL) {
+            ctx->data = INDEX_HTML;
+            ctx->len = html_len;
+            ctx->sent = 0;
+            tcp_sent(tpcb, on_http_sent);
+            http_send_more(tpcb, ctx);
+        } else {
+            close_conn(tpcb, NULL);
+        }
     }
 
-    pbuf_free(p);
     return ERR_OK;
 }    
 
 static void on_client_error(void *arg, err_t err){
     printf("Client error: %d\n", err);
-    if ((struct tcp_pcb *)arg == ws_client) {
-        ws_client = NULL;
+    conn_ctx_t *ctx = (conn_ctx_t *)arg;
+    if (ctx != NULL) {
+        if (ctx->pcb == ws_client) {
+            ws_client = NULL;
+            ws_ctx = NULL;
+        }
+        free(ctx);
     }
 }
 
 static err_t on_client_connect(void *arg, struct tcp_pcb *new_pcb, err_t err){
+    (void)arg;
     if(err!=ERR_OK || new_pcb==NULL) return ERR_VAL;
 
-    tcp_arg(new_pcb, new_pcb);
+    conn_ctx_t *ctx = (conn_ctx_t *)calloc(1, sizeof(conn_ctx_t));
+    if (ctx == NULL) {
+        tcp_abort(new_pcb);
+        return ERR_ABRT;
+    }
+    ctx->pcb = new_pcb;
+
+    tcp_arg(new_pcb, ctx);
     tcp_recv(new_pcb, on_data_received);
     tcp_err(new_pcb, on_client_error);
 
@@ -186,6 +274,7 @@ bool init_web_server(const char *ssid, const char *password) {
     printf("Connecting to wifi: %s\n", ssid);
     if(cyw43_arch_wifi_connect_timeout_ms(ssid, password, CYW43_AUTH_WPA2_AES_PSK, 30000)){
         printf("Failed to connect to wifi\n");
+        cyw43_arch_deinit();
         return false;
     }
     printf("Connected to wifi. IP: %s\n", web_server_get_ip());
@@ -194,6 +283,7 @@ bool init_web_server(const char *ssid, const char *password) {
     struct tcp_pcb *server_pcb = tcp_new();
     if(server_pcb == NULL){
         cyw43_arch_lwip_end();
+        cyw43_arch_deinit();
         printf("Couldn't allocate tcp socket\n");
         return false;
     }
@@ -203,12 +293,14 @@ bool init_web_server(const char *ssid, const char *password) {
         printf("Couldn't bind to port 80\n");
         tcp_close(server_pcb);
         cyw43_arch_lwip_end();
+        cyw43_arch_deinit();
         return false;
     }
 
     server_pcb = tcp_listen(server_pcb);
     if(!server_pcb) {
         cyw43_arch_lwip_end();
+        cyw43_arch_deinit();
         return false;
     }
 

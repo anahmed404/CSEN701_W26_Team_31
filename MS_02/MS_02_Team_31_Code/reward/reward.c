@@ -7,8 +7,8 @@
 
 enum {
     REWARD_SERVO_WRAP = 19999u, // 20 ms period at 1 MHz tick
-    REWARD_SERVO_CLOSED_US = 1000u,
-    REWARD_SERVO_OPEN_US = 1500u, // 90°
+    REWARD_SERVO_CLOSED_US = 500u, // 0°
+    REWARD_SERVO_OPEN_US = 1500u,  // 90°
     REWARD_OPEN_MS = 2000u
 };
 
@@ -50,15 +50,69 @@ static void play_hit_chime(void)
 
 static void play_victory_jingle(void)
 {
-    for (int i = 0; i < 3; ++i) {
+    enum {
+        // One octave higher than written (C#5-C#6) so the passive buzzer is
+        // closer to its resonant frequency and noticeably louder.
+        NOTE_CS5 = 554,
+        NOTE_DS5 = 622,
+        NOTE_E5  = 659,
+        NOTE_GS5 = 831,
+        NOTE_A5  = 880,
+        NOTE_B5  = 988,
+        NOTE_CS6 = 1109,
+        TAB_COL_MS = 95,
+        NOTE_GAP_MS = 30
+    };
+
+    typedef struct {
+        uint16_t freq_hz;
+        uint8_t total_cols;
+        uint8_t sound_cols; // 0 = sound for (total_cols * TAB_COL_MS - NOTE_GAP_MS)
+    } BuzzerNote;
+
+    static const BuzzerNote melody[] = {
+        // 4|C-----d-e---e---e---a---a-|
+        {NOTE_CS5,  6, 0},
+        {NOTE_DS5,  2, 0},
+        {NOTE_E5,   4, 0},
+        {NOTE_E5,   4, 0},
+        {NOTE_E5,   4, 0},
+        {NOTE_A5,   4, 0},
+        {NOTE_A5,   4, 0}, // 2 cols + 2 leading cols of bar 1
+
+        // 5|--C---C-------------------| / 4|------------b-a-----------|
+        {NOTE_CS6,  4, 0},
+        {NOTE_CS6,  6, 0},
+        {NOTE_B5,   2, 0},
+        {NOTE_A5,  17, 9}, // 13 cols + 4 leading cols of bar 2
+
+        // 4|----G---a---b-------------|
+        {NOTE_GS5,  4, 0},
+        {NOTE_A5,   4, 0},
+        {NOTE_B5,  16, 9}, // 14 cols + 2 leading cols of bar 3
+
+        // 5|--C-----------------------| / 4|--------b-a---------------|
+        {NOTE_CS6,  6, 0},
+        {NOTE_B5,   2, 0},
+        {NOTE_A5,  16, 10} // 16 cols
+    };
+
+    const size_t count = sizeof(melody) / sizeof(melody[0]);
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t total_ms = (uint32_t)melody[i].total_cols * TAB_COL_MS;
+        uint32_t on_ms = melody[i].sound_cols
+                             ? (uint32_t)melody[i].sound_cols * TAB_COL_MS
+                             : total_ms - NOTE_GAP_MS;
+        uint32_t off_ms = total_ms - on_ms;
+
+        PassiveBuzzer_SetFrequency(melody[i].freq_hz);
         PassiveBuzzer_Start();
-        sleep_ms(120);
+        sleep_ms(on_ms);
         PassiveBuzzer_Stop();
-        sleep_ms(80);
+        sleep_ms(off_ms);
     }
-    PassiveBuzzer_Start();
-    sleep_ms(300);
-    PassiveBuzzer_Stop();
+
+    PassiveBuzzer_SetFrequency(PASSIVE_BUZZER_TONE_HZ);
 }
 
 static void open_reward_box(void)
@@ -78,7 +132,7 @@ void Reward_Init(void)
 {
     hits_changed = NULL;
     servo_init();
-    RGBLed_Init(false);
+    RGBLed_Init(true);
     PassiveBuzzer_Init();
     Reward_Reset();
 }

@@ -19,8 +19,8 @@ enum {
     ANGLE_POLL_MS = 100,
     ANGLE_KEEPALIVE_MS = 500,
     POSITION_POLL_MS = 60,
-    POSITION_TIMEOUT_MS = 5000,
-    MOTOR_MOVE_SPEED_PCT = 50
+    POSITION_TIMEOUT_MS = 10000,
+    MOTOR_MOVE_SPEED_PCT = 85
 };
 
 static Servo aim_servo;
@@ -90,10 +90,25 @@ int main(void)
     printf("=== Starting Milestone 2 System ===\n");
 
     lcd_init();
-    lcd_show_lines("CONNECTING WIFI", "PLEASE WAIT...");
 
-    if (!init_web_server("Ahmed Salah", "12345678")) {
-        printf("Failed to initialize web server!\n");
+    bool wifi_ok = false;
+    for (int attempt = 1; attempt <= 3; attempt++) {
+        char try_line[17];
+        snprintf(try_line, sizeof(try_line), "ATTEMPT %d / 3", attempt);
+        lcd_show_lines("CONNECTING WIFI", try_line);
+
+        if (init_web_server("Ahmed", "0101623050")) {
+            wifi_ok = true;
+            break;
+        }
+        printf("Wi-Fi attempt %d/3 failed.\n", attempt);
+        if (attempt < 3) {
+            sleep_ms(1500);
+        }
+    }
+
+    if (!wifi_ok) {
+        printf("Failed to initialize web server after 3 attempts!\n");
         lcd_show_lines("WIFI FAILED!", "CHECK HOTSPOT");
         return -1;
     }
@@ -178,6 +193,7 @@ int main(void)
 
             float dist_cm = 0.0f;
             if (Ultrasonic_ReadCm(&dist_cm)) {
+                printf("Distance: %.1f cm (target=%.1f cm)\n", dist_cm, target_distance_cm);
                 float error = dist_cm - target_distance_cm;
                 if (fabsf(error) <= ULTRASONIC_DEFAULT_TOLERANCE_CM) {
                     DCMotor_Stop();
