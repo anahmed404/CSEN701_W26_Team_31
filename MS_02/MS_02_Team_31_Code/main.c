@@ -37,12 +37,18 @@ static float tunnel_to_distance_cm(int tunnel)
     return distances_cm[tunnel - 1];
 }
 
+static void lcd_show_lines(const char *line0, const char *line1)
+{
+    lcd_print_line(0, line0);
+    lcd_print_line(1, line1);
+    printf("[LCD] %s | %s\n", line0, line1);
+}
+
 static void lcd_show_ip_prompt(void)
 {
     char line0[17];
     snprintf(line0, sizeof(line0), "%s", web_server_get_ip());
-    lcd_print_line(0, line0);
-    lcd_print_line(1, "ACCESS WEB SERV");
+    lcd_show_lines(line0, "ACCESS WEB SERV");
 }
 
 static void lcd_show_tunnel_status(int tunnel, float distance_cm, int required_hits)
@@ -51,8 +57,7 @@ static void lcd_show_tunnel_status(int tunnel, float distance_cm, int required_h
     char line1[17];
     snprintf(line0, sizeof(line0), "TUN:%d (%2.0fcm)", tunnel, distance_cm);
     snprintf(line1, sizeof(line1), "HITS REQ: %d", required_hits);
-    lcd_print_line(0, line0);
-    lcd_print_line(1, line1);
+    lcd_show_lines(line0, line1);
 }
 
 static void on_hits_changed(uint8_t current, uint8_t target)
@@ -85,13 +90,11 @@ int main(void)
     printf("=== Starting Milestone 2 System ===\n");
 
     lcd_init();
-    lcd_print_line(0, "CONNECTING WIFI");
-    lcd_print_line(1, "PLEASE WAIT...");
+    lcd_show_lines("CONNECTING WIFI", "PLEASE WAIT...");
 
     if (!init_web_server("Ahmed Salah", "12345678")) {
         printf("Failed to initialize web server!\n");
-        lcd_print_line(0, "WIFI FAILED!");
-        lcd_print_line(1, "CHECK HOTSPOT");
+        lcd_show_lines("WIFI FAILED!", "CHECK HOTSPOT");
         return -1;
     }
     printf("Web server running at IP: %s\n", web_server_get_ip());
