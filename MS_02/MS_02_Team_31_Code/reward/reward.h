@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 // Subsystem 5: reward box (Servo 3). Change pin before wiring/flash if needed.
-// Proposed placeholder: GPIO15.
-#define REWARD_SERVO_PIN 15
+// GP13 (PWM Slice 6B) avoids the Slice 7 conflict with PASSIVE_BUZZER_PIN (GP14).
+#define REWARD_SERVO_PIN 13
 
 typedef enum {
     REWARD_HIT_IGNORED = 0, // already complete, or required hits not set

@@ -35,8 +35,9 @@ add_executable(MS_02_Project
     main.c
     web_interface/web_server.c
     dc_motor/dc_motor.c
+    servo/servo.c
+    launcher/launcher.c
     # Add other teammate source files here as they are implemented:
-    # servo/servo.c
     # ultrasonic/ultrasonic.c
     # lcd_i2c/lcd_i2c.c
     # peripherals/peripherals.c
@@ -59,7 +60,6 @@ target_link_libraries(MS_02_Project PRIVATE
     hardware_adc                                 # Potentiometer analog input
     hardware_gpio                                # Buttons, LEDs, Limit Switch, Buzzer
     hardware_timer                               # Precise timing (Ultrasonic sensor)
-    pico_mbedtls 
 )
 
 # Include paths for all team modules
@@ -67,6 +67,7 @@ target_include_directories(MS_02_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/web_interface
     ${CMAKE_CURRENT_LIST_DIR}/servo
+    ${CMAKE_CURRENT_LIST_DIR}/launcher
     ${CMAKE_CURRENT_LIST_DIR}/dc_motor
     ${CMAKE_CURRENT_LIST_DIR}/ultrasonic
     ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
@@ -167,6 +168,7 @@ target_link_libraries(MS_02_Project PRIVATE
     rgb_led
     passive_buzzer
     lcd_i2c
+    potentiometer
     hardware_pwm
     hardware_clocks
 )
@@ -185,3 +187,33 @@ pico_add_extra_outputs(test_components)
 
 # Generate UF2 and bin outputs
 pico_add_extra_outputs(MS_02_Project)
+
+# Standalone pin-check firmware: sets all used project GPIOs HIGH (3.3 V)
+add_executable(test_pins peripherals/test_pins.c)
+target_link_libraries(test_pins PRIVATE pico_stdlib)
+pico_enable_stdio_uart(test_pins 0)
+pico_enable_stdio_usb(test_pins 1)
+pico_add_extra_outputs(test_pins)
+
+# Simple LCD text test
+add_executable(test_lcd_text lcd_i2c/test_lcd_text.c)
+target_link_libraries(test_lcd_text PRIVATE pico_stdlib lcd_i2c hardware_i2c)
+pico_enable_stdio_uart(test_lcd_text 0)
+pico_enable_stdio_usb(test_lcd_text 1)
+pico_add_extra_outputs(test_lcd_text)
+
+# Independent 3-servo test (GP0, GP1, GP13)
+add_executable(test_servos servo/test_servos.c servo/servo.c)
+target_include_directories(test_servos PRIVATE ${CMAKE_CURRENT_LIST_DIR}/servo)
+target_link_libraries(test_servos PRIVATE pico_stdlib hardware_pwm hardware_clocks)
+pico_enable_stdio_uart(test_servos 0)
+pico_enable_stdio_usb(test_servos 1)
+pico_add_extra_outputs(test_servos)
+
+# Hold all 3 servos at zero/closed position for attaching servo horns
+add_executable(zero_servos servo/zero_servos.c servo/servo.c)
+target_include_directories(zero_servos PRIVATE ${CMAKE_CURRENT_LIST_DIR}/servo)
+target_link_libraries(zero_servos PRIVATE pico_stdlib hardware_pwm hardware_clocks)
+pico_enable_stdio_uart(zero_servos 0)
+pico_enable_stdio_usb(zero_servos 1)
+pico_add_extra_outputs(zero_servos)

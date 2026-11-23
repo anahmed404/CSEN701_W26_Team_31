@@ -7,8 +7,8 @@
 
 enum {
     REWARD_SERVO_WRAP = 19999u, // 20 ms period at 1 MHz tick
-    REWARD_SERVO_CLOSED_US = 1000u,
-    REWARD_SERVO_OPEN_US = 1500u, // 90°
+    REWARD_SERVO_CLOSED_US = 500u, // 0°
+    REWARD_SERVO_OPEN_US = 1500u,  // 90°
     REWARD_OPEN_MS = 2000u
 };
 
@@ -50,15 +50,46 @@ static void play_hit_chime(void)
 
 static void play_victory_jingle(void)
 {
-    for (int i = 0; i < 3; ++i) {
+    enum {
+        NOTE_D5  = 587,
+        NOTE_E5  = 659,
+        NOTE_G5  = 784,
+        NOTE_B5  = 988,
+        NOTE_C6  = 1047,
+        NOTE_D6  = 1175
+    };
+
+    typedef struct {
+        uint16_t freq_hz;
+        uint16_t play_ms;
+        uint16_t rest_ms;
+    } melody_note_t;
+
+    static const melody_note_t under_the_sea[] = {
+        // The seaweed is always greener (^C ^C-^C ^C B-^D ^C-G)
+        {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25},
+        {NOTE_B5, 150, 25}, {NOTE_D6, 220, 35}, {NOTE_C6, 150, 25}, {NOTE_G5, 320, 140},
+        // In somebody else's lake (E G-G-E D-G E)
+        {NOTE_E5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_E5, 220, 35},
+        {NOTE_D5, 150, 25}, {NOTE_G5, 220, 35}, {NOTE_E5, 360, 200},
+        // You dream about going up there (^C ^C ^C-^C B-^D ^C G)
+        {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25},
+        {NOTE_B5, 150, 25}, {NOTE_D6, 220, 35}, {NOTE_C6, 150, 25}, {NOTE_G5, 320, 140},
+        // But that is a big mistake (E G G E D G-E)
+        {NOTE_E5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_E5, 220, 35},
+        {NOTE_D5, 150, 25}, {NOTE_G5, 220, 35}, {NOTE_E5, 420, 60}
+    };
+
+    const size_t count = sizeof(under_the_sea) / sizeof(under_the_sea[0]);
+    for (size_t i = 0; i < count; ++i) {
+        PassiveBuzzer_SetFrequency(under_the_sea[i].freq_hz);
         PassiveBuzzer_Start();
-        sleep_ms(120);
+        sleep_ms(under_the_sea[i].play_ms);
         PassiveBuzzer_Stop();
-        sleep_ms(80);
+        sleep_ms(under_the_sea[i].rest_ms);
     }
-    PassiveBuzzer_Start();
-    sleep_ms(300);
-    PassiveBuzzer_Stop();
+
+    PassiveBuzzer_SetFrequency(PASSIVE_BUZZER_TONE_HZ);
 }
 
 static void open_reward_box(void)
@@ -78,7 +109,7 @@ void Reward_Init(void)
 {
     hits_changed = NULL;
     servo_init();
-    RGBLed_Init(false);
+    RGBLed_Init(true);
     PassiveBuzzer_Init();
     Reward_Reset();
 }

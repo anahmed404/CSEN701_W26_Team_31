@@ -5,7 +5,7 @@
 
 enum {
     PUSH_BUTTON_1_PIN = 6,
-    PUSH_BUTTON_2_PIN = 7
+    PUSH_BUTTON_2_PIN = 2
 };
 
 void PushButton_Init(void);
