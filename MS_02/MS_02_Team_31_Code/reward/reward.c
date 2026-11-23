@@ -51,65 +51,42 @@ static void play_hit_chime(void)
 static void play_victory_jingle(void)
 {
     enum {
-        // One octave higher than written (C#5-C#6) so the passive buzzer is
-        // closer to its resonant frequency and noticeably louder.
-        NOTE_CS5 = 554,
-        NOTE_DS5 = 622,
+        NOTE_D5  = 587,
         NOTE_E5  = 659,
-        NOTE_GS5 = 831,
-        NOTE_A5  = 880,
+        NOTE_G5  = 784,
         NOTE_B5  = 988,
-        NOTE_CS6 = 1109,
-        TAB_COL_MS = 95,
-        NOTE_GAP_MS = 30
+        NOTE_C6  = 1047,
+        NOTE_D6  = 1175
     };
 
     typedef struct {
         uint16_t freq_hz;
-        uint8_t total_cols;
-        uint8_t sound_cols; // 0 = sound for (total_cols * TAB_COL_MS - NOTE_GAP_MS)
-    } BuzzerNote;
+        uint16_t play_ms;
+        uint16_t rest_ms;
+    } melody_note_t;
 
-    static const BuzzerNote melody[] = {
-        // 4|C-----d-e---e---e---a---a-|
-        {NOTE_CS5,  6, 0},
-        {NOTE_DS5,  2, 0},
-        {NOTE_E5,   4, 0},
-        {NOTE_E5,   4, 0},
-        {NOTE_E5,   4, 0},
-        {NOTE_A5,   4, 0},
-        {NOTE_A5,   4, 0}, // 2 cols + 2 leading cols of bar 1
-
-        // 5|--C---C-------------------| / 4|------------b-a-----------|
-        {NOTE_CS6,  4, 0},
-        {NOTE_CS6,  6, 0},
-        {NOTE_B5,   2, 0},
-        {NOTE_A5,  17, 9}, // 13 cols + 4 leading cols of bar 2
-
-        // 4|----G---a---b-------------|
-        {NOTE_GS5,  4, 0},
-        {NOTE_A5,   4, 0},
-        {NOTE_B5,  16, 9}, // 14 cols + 2 leading cols of bar 3
-
-        // 5|--C-----------------------| / 4|--------b-a---------------|
-        {NOTE_CS6,  6, 0},
-        {NOTE_B5,   2, 0},
-        {NOTE_A5,  16, 10} // 16 cols
+    static const melody_note_t under_the_sea[] = {
+        // The seaweed is always greener (^C ^C-^C ^C B-^D ^C-G)
+        {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25},
+        {NOTE_B5, 150, 25}, {NOTE_D6, 220, 35}, {NOTE_C6, 150, 25}, {NOTE_G5, 320, 140},
+        // In somebody else's lake (E G-G-E D-G E)
+        {NOTE_E5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_E5, 220, 35},
+        {NOTE_D5, 150, 25}, {NOTE_G5, 220, 35}, {NOTE_E5, 360, 200},
+        // You dream about going up there (^C ^C ^C-^C B-^D ^C G)
+        {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25}, {NOTE_C6, 150, 25},
+        {NOTE_B5, 150, 25}, {NOTE_D6, 220, 35}, {NOTE_C6, 150, 25}, {NOTE_G5, 320, 140},
+        // But that is a big mistake (E G G E D G-E)
+        {NOTE_E5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_G5, 150, 25}, {NOTE_E5, 220, 35},
+        {NOTE_D5, 150, 25}, {NOTE_G5, 220, 35}, {NOTE_E5, 420, 60}
     };
 
-    const size_t count = sizeof(melody) / sizeof(melody[0]);
+    const size_t count = sizeof(under_the_sea) / sizeof(under_the_sea[0]);
     for (size_t i = 0; i < count; ++i) {
-        uint32_t total_ms = (uint32_t)melody[i].total_cols * TAB_COL_MS;
-        uint32_t on_ms = melody[i].sound_cols
-                             ? (uint32_t)melody[i].sound_cols * TAB_COL_MS
-                             : total_ms - NOTE_GAP_MS;
-        uint32_t off_ms = total_ms - on_ms;
-
-        PassiveBuzzer_SetFrequency(melody[i].freq_hz);
+        PassiveBuzzer_SetFrequency(under_the_sea[i].freq_hz);
         PassiveBuzzer_Start();
-        sleep_ms(on_ms);
+        sleep_ms(under_the_sea[i].play_ms);
         PassiveBuzzer_Stop();
-        sleep_ms(off_ms);
+        sleep_ms(under_the_sea[i].rest_ms);
     }
 
     PassiveBuzzer_SetFrequency(PASSIVE_BUZZER_TONE_HZ);
