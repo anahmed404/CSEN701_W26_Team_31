@@ -46,8 +46,8 @@
 #define LAUNCHER_NUM_TUNNELS        7
 #define LAUNCHER_ALIGN_TOL_DEG      1.0f   /* +/-1 deg alignment rule */
 #define LAUNCHER_GATE_OPEN_DEG     90.0f
-#define LAUNCHER_GATE_CLOSED_DEG    0.0f
-#define LAUNCHER_GATE_OPEN_MS       400u   /* long enough for ONE ball */
+#define LAUNCHER_GATE_CLOSED_DEG   12.0f
+#define LAUNCHER_GATE_OPEN_MS        75u   /* split-second pulse for ONE ball */
 #define LAUNCHER_HIT_WINDOW_MS     3000u   /* time for the ball to reach target */
 #define LAUNCHER_DEBOUNCE_MS         20u   /* limit switch debounce */
 

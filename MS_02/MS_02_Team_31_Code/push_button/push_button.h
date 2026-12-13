@@ -4,8 +4,8 @@
 #include <stdbool.h>
 
 enum {
-    PUSH_BUTTON_1_PIN = 6,
-    PUSH_BUTTON_2_PIN = 2
+    PUSH_BUTTON_1_PIN = 2,
+    PUSH_BUTTON_2_PIN = 6
 };
 
 void PushButton_Init(void);

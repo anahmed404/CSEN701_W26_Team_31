@@ -20,15 +20,28 @@ enum {
     ANGLE_KEEPALIVE_MS = 500,
     POSITION_POLL_MS = 60,
     POSITION_TIMEOUT_MS = 10000,
-    MOTOR_MOVE_SPEED_PCT = 85
+    MOTOR_MOVE_SPEED_PCT = 85,
+    POT_AVG_SAMPLES = 8
 };
+
+#define POT_INVERT 1
 
 static Servo aim_servo;
 static Servo gate_servo;
 
+static uint16_t read_pot_averaged(void)
+{
+    uint32_t sum = 0;
+    for (int i = 0; i < POT_AVG_SAMPLES; i++) {
+        sum += Potentiometer_ReadRaw();
+    }
+    return (uint16_t)(sum / POT_AVG_SAMPLES);
+}
+
 static float tunnel_to_distance_cm(int tunnel)
 {
-    static const float distances_cm[7] = {15.0f, 20.0f, 30.0f, 40.0f, 50.0f, 60.0f, 75.0f};
+    // Measured on the woodwork model (Lane 1 = rightmost/closest -> Lane 7 = leftmost/farthest)
+    static const float distances_cm[7] = {4.0f, 12.5f, 21.0f, 26.0f, 33.5f, 42.0f, 48.0f};
     if (tunnel < 1) {
         tunnel = 1;
     } else if (tunnel > 7) {
@@ -217,8 +230,13 @@ int main(void)
         // Real-time potentiometer aiming -> Servo 1 + WebSocket
         if (time_reached(next_angle_poll)) {
             next_angle_poll = make_timeout_time_ms(ANGLE_POLL_MS);
-            uint16_t raw = Potentiometer_ReadRaw();
-            float angle = ((float)raw * 180.0f) / (float)POTENTIOMETER_ADC_MAX;
+            uint16_t raw = read_pot_averaged();
+#if POT_INVERT
+            uint16_t mapped_raw = POTENTIOMETER_ADC_MAX - raw;
+#else
+            uint16_t mapped_raw = raw;
+#endif
+            float angle = ((float)mapped_raw * 180.0f) / (float)POTENTIOMETER_ADC_MAX;
             servo_set_angle(&aim_servo, angle);
 
             if (fabsf(angle - last_sent_angle) >= 0.5f || time_reached(next_angle_keepalive)) {

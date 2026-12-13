@@ -164,6 +164,38 @@
     .btn-shoot:active { transform: scale(0.98); }
     .btn-shoot:disabled { opacity: 0.45; cursor: not-allowed; }
 
+    /* Motor Jog Controls */
+    .motor-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .btn-motor {
+      padding: 14px 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .btn-motor:active { background: var(--accent); color: #0f172a; }
+    .btn-motor-stop { background: rgba(239, 68, 68, 0.15); border-color: var(--danger); color: var(--danger); }
+    .dist-readout {
+      text-align: center;
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Keypad */
     .code-display {
       background: var(--bg);
@@ -294,6 +326,16 @@
         </div>
 
         <button id="shoot-btn" class="btn-shoot" onclick="sendShoot()">SHOOT</button>
+
+        <div class="card">
+          <div class="card-title">Motor Jog &amp; Ultrasonic Distance</div>
+          <div id="dist-val" class="dist-readout">-- cm</div>
+          <div class="motor-row">
+            <button class="btn-motor" onpointerdown="sendMotor('BACK')" onpointerup="sendMotor('STOP')" onpointercancel="sendMotor('STOP')" onpointerleave="sendMotor('STOP')">&larr; BACK (CW)</button>
+            <button class="btn-motor btn-motor-stop" onclick="sendMotor('STOP')">STOP</button>
+            <button class="btn-motor" onpointerdown="sendMotor('FRONT')" onpointerup="sendMotor('STOP')" onpointercancel="sendMotor('STOP')" onpointerleave="sendMotor('STOP')">FRONT (CCW) &rarr;</button>
+          </div>
+        </div>
       </div>
 
       <!-- Right Column: 4-Digit Keypad -->
@@ -365,6 +407,14 @@
               document.getElementById("calibrated-banner").classList.remove("show");
             }
           }
+          else if (data.type === "distance") {
+            const el = document.getElementById("dist-val");
+            if (data.cm === null || data.cm === undefined) {
+              el.textContent = "timeout";
+            } else {
+              el.textContent = Number(data.cm).toFixed(1) + " cm";
+            }
+          }
         } catch (err) {
           console.error("Invalid WS message:", event.data);
         }
@@ -402,6 +452,12 @@
     function sendShoot() {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send("SHOOT");
+      }
+    }
+
+    function sendMotor(dir) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("MOTOR:" + dir);
       }
     }
 

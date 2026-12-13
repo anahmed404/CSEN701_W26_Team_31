@@ -217,3 +217,99 @@ target_link_libraries(zero_servos PRIVATE pico_stdlib hardware_pwm hardware_cloc
 pico_enable_stdio_uart(zero_servos 0)
 pico_enable_stdio_usb(zero_servos 1)
 pico_add_extra_outputs(zero_servos)
+
+# DC motor button test: Button 1 = CCW (motor's POV), Button 2 = CW (motor's POV)
+add_executable(test_dc_motor_buttons
+    dc_motor/test_dc_motor_buttons.c
+    dc_motor/dc_motor.c
+)
+target_include_directories(test_dc_motor_buttons PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+)
+target_link_libraries(test_dc_motor_buttons PRIVATE
+    pico_stdlib
+    hardware_pwm
+    hardware_gpio
+    push_button
+)
+pico_enable_stdio_uart(test_dc_motor_buttons 0)
+pico_enable_stdio_usb(test_dc_motor_buttons 1)
+pico_add_extra_outputs(test_dc_motor_buttons)
+
+# Aim & shoot calibration test: Potentiometer -> Aim Servo + terminal, Button 1 -> Gate Servo
+add_executable(test_aim_shoot
+    launcher/test_aim_shoot.c
+    servo/servo.c
+)
+target_include_directories(test_aim_shoot PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/launcher
+    ${CMAKE_CURRENT_LIST_DIR}/servo
+)
+target_link_libraries(test_aim_shoot PRIVATE
+    pico_stdlib
+    hardware_pwm
+    hardware_clocks
+    hardware_adc
+    potentiometer
+    push_button
+)
+pico_enable_stdio_uart(test_aim_shoot 0)
+pico_enable_stdio_usb(test_aim_shoot 1)
+pico_add_extra_outputs(test_aim_shoot)
+
+# Motor + Ultrasonic calibration test: Button 1 = Front, Button 2 = Back, prints distance
+add_executable(test_motor_ultrasonic
+    dc_motor/test_motor_ultrasonic.c
+    dc_motor/dc_motor.c
+)
+target_include_directories(test_motor_ultrasonic PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+)
+target_link_libraries(test_motor_ultrasonic PRIVATE
+    pico_stdlib
+    hardware_pwm
+    hardware_gpio
+    push_button
+    ultrasonic
+)
+pico_enable_stdio_uart(test_motor_ultrasonic 0)
+pico_enable_stdio_usb(test_motor_ultrasonic 1)
+pico_add_extra_outputs(test_motor_ultrasonic)
+
+# Standalone reward servo open/close test (GP13, 0 deg closed -> 90 deg open)
+add_executable(test_reward_servo reward/test_reward_servo.c)
+target_include_directories(test_reward_servo PRIVATE ${CMAKE_CURRENT_LIST_DIR}/reward)
+target_link_libraries(test_reward_servo PRIVATE pico_stdlib hardware_pwm)
+pico_enable_stdio_uart(test_reward_servo 0)
+pico_enable_stdio_usb(test_reward_servo 1)
+pico_add_extra_outputs(test_reward_servo)
+
+# Web + Motor + Ultrasonic calibration test
+add_executable(test_web_motor_ultrasonic
+    dc_motor/test_web_motor_ultrasonic.c
+    dc_motor/dc_motor.c
+    web_interface/web_server.c
+)
+target_include_directories(test_web_motor_ultrasonic PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+    ${CMAKE_CURRENT_LIST_DIR}/web_interface
+    ${CMAKE_CURRENT_LIST_DIR}/lcd_i2c
+    ${CMAKE_CURRENT_LIST_DIR}/ultrasonic
+)
+target_link_libraries(test_web_motor_ultrasonic PRIVATE
+    pico_stdlib
+    pico_cyw43_arch_lwip_threadsafe_background
+    pico_mbedtls
+    hardware_pwm
+    hardware_gpio
+    hardware_i2c
+    lcd_i2c
+    ultrasonic
+)
+pico_enable_stdio_uart(test_web_motor_ultrasonic 0)
+pico_enable_stdio_usb(test_web_motor_ultrasonic 1)
+pico_add_extra_outputs(test_web_motor_ultrasonic)

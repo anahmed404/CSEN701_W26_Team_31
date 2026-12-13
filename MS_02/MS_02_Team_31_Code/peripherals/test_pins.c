@@ -2,7 +2,7 @@
 #include "pico/stdlib.h"
 
 static const uint USED_PINS[] = {
-    0, 1, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 26
+    18, 20, 22
 };
 
 int main(void)
@@ -17,8 +17,8 @@ int main(void)
     }
 
     sleep_ms(2000);
-    printf("All used GPIO pins set HIGH (3.3 V):\n");
-    printf("GP0, GP1, GP4, GP5, GP6, GP7, GP8, GP10, GP11, GP12, GP13, GP14, GP16, GP17, GP18, GP19, GP20, GP26\n");
+    printf("H-bridge GPIO pins set HIGH (3.3 V):\n");
+    printf("GP18 (ENA, Pin 24), GP20 (IN2, Pin 26), GP22 (IN1, Pin 29)\n");
 
     while (true) {
         tight_loop_contents();

@@ -7,11 +7,10 @@
 #include <stddef.h>
 #include "pico/stdlib.h"
 
-/* Aim angle (Servo 1) that points at each tunnel, index 0 = tunnel 1.
- * PLACEHOLDERS - measure these on the physical build and update with
- * launcher_set_tunnel_angle() or by editing this table. */
+/* Aim angle (Servo 1) that points at each tunnel, index 0 = tunnel 1 (rightmost/closest).
+ * Measured on the woodwork model with POT_INVERT=1, matched to distances_cm[] in main.c. */
 static float tunnel_angle[LAUNCHER_NUM_TUNNELS] = {
-    30.0f, 50.0f, 70.0f, 90.0f, 110.0f, 130.0f, 150.0f
+    44.0f, 55.0f, 68.0f, 81.0f, 93.5f, 107.0f, 121.0f
 };
 
 static launcher_config_t cfg;

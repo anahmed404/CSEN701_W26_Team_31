@@ -7,8 +7,8 @@
 
 enum {
     REWARD_SERVO_WRAP = 19999u, // 20 ms period at 1 MHz tick
-    REWARD_SERVO_CLOSED_US = 500u, // 0°
-    REWARD_SERVO_OPEN_US = 1500u,  // 90°
+    REWARD_SERVO_CLOSED_US = 1500u, // 90°
+    REWARD_SERVO_OPEN_US = 500u,    // 0°
     REWARD_OPEN_MS = 2000u
 };
 

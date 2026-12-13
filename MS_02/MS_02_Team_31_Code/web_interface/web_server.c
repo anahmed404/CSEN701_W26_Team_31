@@ -25,6 +25,7 @@ static conn_ctx_t *ws_ctx = NULL;
 static volatile bool shoot_requested = false;
 static volatile bool code_received = false;
 static volatile int received_4_digit_code = 0;
+static volatile web_motor_cmd_t motor_cmd = WEB_MOTOR_STOP;
 
 static void close_conn(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
     if (tpcb != NULL) {
@@ -35,6 +36,7 @@ static void close_conn(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
         if (tpcb == ws_client) {
             ws_client = NULL;
             ws_ctx = NULL;
+            motor_cmd = WEB_MOTOR_STOP;
         }
         tcp_close(tpcb);
     }
@@ -171,6 +173,12 @@ static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, e
             } else if (strncmp(msg, "CODE:", 5) == 0) {
                 received_4_digit_code = atoi(msg + 5);
                 code_received = true;
+            } else if (strcmp(msg, "MOTOR:FRONT") == 0) {
+                motor_cmd = WEB_MOTOR_FRONT;
+            } else if (strcmp(msg, "MOTOR:BACK") == 0) {
+                motor_cmd = WEB_MOTOR_BACK;
+            } else if (strcmp(msg, "MOTOR:STOP") == 0) {
+                motor_cmd = WEB_MOTOR_STOP;
             }
         } else if (is_close) {
             close_conn(tpcb, ctx);
@@ -228,6 +236,7 @@ static void on_client_error(void *arg, err_t err){
         if (ctx->pcb == ws_client) {
             ws_client = NULL;
             ws_ctx = NULL;
+            motor_cmd = WEB_MOTOR_STOP;
         }
         free(ctx);
     }
@@ -357,6 +366,16 @@ void web_server_send_hit_updates(int current, int target){
     send_ws_data(json_buffer);
 }
 
+void web_server_send_distance(float distance_cm, bool valid){
+    char json_buffer[64];
+    if (valid) {
+        snprintf(json_buffer, sizeof(json_buffer), "{\"type\":\"distance\",\"cm\":%.1f}", distance_cm);
+    } else {
+        snprintf(json_buffer, sizeof(json_buffer), "{\"type\":\"distance\",\"cm\":null}");
+    }
+    send_ws_data(json_buffer);
+}
+
 // incoming from client to server
 
 bool web_server_is_shoot_requested(void) {
@@ -376,4 +395,11 @@ int web_server_get_4_digit_code(void) {
     }
     cyw43_arch_lwip_end();
     return code;
+}
+
+web_motor_cmd_t web_server_get_motor_cmd(void) {
+    cyw43_arch_lwip_begin();
+    web_motor_cmd_t cmd = motor_cmd;
+    cyw43_arch_lwip_end();
+    return cmd;
 }

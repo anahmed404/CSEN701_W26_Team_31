@@ -6,8 +6,8 @@
 | Gate Servo (Servo 2) | PWM Signal | **GP1** (Pin 2) | `main.c` (`GATE_SERVO_PIN`, PWM Slice 0B; 5 V / VBUS power, shared GND) |
 | 16x2 I2C LCD | SDA | **GP4** (Pin 6) | `lcd_i2c/lcd_i2c.h` (`i2c0`, addr `0x27`, fallback `0x3F`) |
 | 16x2 I2C LCD | SCL | **GP5** (Pin 7) | `lcd_i2c/lcd_i2c.h` |
-| Push Button 1 (Start) | Contact | **GP6** (Pin 9) | `push_button/push_button.h` (other side to GND; internal pull-up) |
-| Push Button 2 (Reset) | Contact | **GP2** (Pin 4) | `push_button/push_button.h` (other side to GND; internal pull-up) |
+| Push Button 1 (Start) | Contact | **GP2** (Pin 4) | `push_button/push_button.h` (other side to GND; internal pull-up) |
+| Push Button 2 (Reset) | Contact | **GP6** (Pin 9) | `push_button/push_button.h` (other side to GND; internal pull-up) |
 | Limit Switch (Target) | NO | **GP8** (Pin 11) | `limit_switch/limit_switch.h` (COM to GND; internal pull-up) |
 | RGB LED | Red | **GP10** (Pin 14) | `rgb_led/rgb_led.h` (220 Ω resistor per color; common anode to `3V3(OUT)`) |
 | RGB LED | Green | **GP11** (Pin 15) | `rgb_led/rgb_led.h` |
