@@ -17,6 +17,18 @@
 #define DC_MOTOR_PIN_IN1 22
 #define DC_MOTOR_PIN_IN2 20
 
+#ifndef DC_MOTOR_PWM_WRAP
+#define DC_MOTOR_PWM_WRAP 255u
+#endif
+
+#ifndef DC_MOTOR_PWM_CLKDIV
+#define DC_MOTOR_PWM_CLKDIV 24.4f
+#endif
+
+#ifndef DC_MOTOR_DIRECTION_DEADTIME_MS
+#define DC_MOTOR_DIRECTION_DEADTIME_MS 1u
+#endif
+
 typedef enum {
     DC_MOTOR_STATE_STOPPED = 0,
     DC_MOTOR_STATE_FORWARD,
