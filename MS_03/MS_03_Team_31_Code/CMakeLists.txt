@@ -1,4 +1,4 @@
-# Generated CMake Pico project file for Milestone 2
+# Generated CMake Pico project file for Milestone 3 (FreeRTOS)
 cmake_minimum_required(VERSION 3.13)
 
 set(CMAKE_C_STANDARD 11)
@@ -25,35 +25,53 @@ set(PICO_BOARD pico_w CACHE STRING "Board type")
 # Pull in Raspberry Pi Pico SDK
 include(pico_sdk_import.cmake)
 
-project(MS_02_Project C CXX ASM)
+# Pull in FreeRTOS-Kernel (uses FREERTOS_KERNEL_PATH if provided, else fetches V11.1.0)
+if (NOT DEFINED FREERTOS_KERNEL_PATH AND DEFINED ENV{FREERTOS_KERNEL_PATH})
+    set(FREERTOS_KERNEL_PATH $ENV{FREERTOS_KERNEL_PATH})
+endif()
+if (NOT FREERTOS_KERNEL_PATH OR NOT EXISTS "${FREERTOS_KERNEL_PATH}/portable/ThirdParty/GCC/RP2040/FreeRTOS_Kernel_import.cmake")
+    if (POLICY CMP0169)
+        cmake_policy(SET CMP0169 OLD)
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(
+        FreeRTOS-Kernel
+        URL https://github.com/FreeRTOS/FreeRTOS-Kernel/archive/refs/tags/V11.1.0.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_Populate(FreeRTOS-Kernel)
+    set(FREERTOS_KERNEL_PATH "${freertos-kernel_SOURCE_DIR}")
+endif()
+
+project(MS_03_Project C CXX ASM)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
+# Initialise FreeRTOS-Kernel for RP2040
+include(${FREERTOS_KERNEL_PATH}/portable/ThirdParty/GCC/RP2040/FreeRTOS_Kernel_import.cmake)
+
 # Add executable with source files
-add_executable(MS_02_Project
+add_executable(MS_03_Project
     main.c
     web_interface/web_server.c
     dc_motor/dc_motor.c
     servo/servo.c
     launcher/launcher.c
-    # Add other teammate source files here as they are implemented:
-    # ultrasonic/ultrasonic.c
-    # lcd_i2c/lcd_i2c.c
-    # peripherals/peripherals.c
 )
 
-pico_set_program_name(MS_02_Project "MS_02_Project")
-pico_set_program_version(MS_02_Project "0.2")
+pico_set_program_name(MS_03_Project "MS_03_Project")
+pico_set_program_version(MS_03_Project "0.3")
 
 # Enable USB serial output, disable UART
-pico_enable_stdio_uart(MS_02_Project 0)
-pico_enable_stdio_usb(MS_02_Project 1)
+pico_enable_stdio_uart(MS_03_Project 0)
+pico_enable_stdio_usb(MS_03_Project 1)
 
-# Link all required Pico libraries and drivers
-target_link_libraries(MS_02_Project PRIVATE
+# Link all required Pico libraries, FreeRTOS, and drivers
+target_link_libraries(MS_03_Project PRIVATE
     pico_stdlib
-    pico_cyw43_arch_lwip_threadsafe_background   # lwIP TCP/IP stack with background processing
+    pico_cyw43_arch_lwip_sys_freertos            # lwIP TCP/IP stack integrated with FreeRTOS
+    FreeRTOS-Kernel-Heap4                        # FreeRTOS kernel with heap_4 allocator
     pico_mbedtls                                 # SHA-1 and Base64 for WebSocket handshake
     hardware_pwm                                 # Servos and DC Motor speed
     hardware_i2c                                 # 16x2 LCD with I2C adapter
@@ -63,7 +81,7 @@ target_link_libraries(MS_02_Project PRIVATE
 )
 
 # Include paths for all team modules
-target_include_directories(MS_02_Project PRIVATE
+target_include_directories(MS_03_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/web_interface
     ${CMAKE_CURRENT_LIST_DIR}/servo
@@ -159,8 +177,8 @@ pico_enable_stdio_uart(test_reward 0)
 pico_enable_stdio_usb(test_reward 1)
 pico_add_extra_outputs(test_reward)
 
-# Wire Tawfik modules into the main MS_02 firmware.
-target_link_libraries(MS_02_Project PRIVATE
+# Wire subsystem modules into the main MS_03 firmware.
+target_link_libraries(MS_03_Project PRIVATE
     reward
     ultrasonic
     limit_switch
@@ -186,7 +204,7 @@ pico_enable_stdio_usb(test_components 1)
 pico_add_extra_outputs(test_components)
 
 # Generate UF2 and bin outputs
-pico_add_extra_outputs(MS_02_Project)
+pico_add_extra_outputs(MS_03_Project)
 
 # Standalone pin-check firmware: sets all used project GPIOs HIGH (3.3 V)
 add_executable(test_pins peripherals/test_pins.c)

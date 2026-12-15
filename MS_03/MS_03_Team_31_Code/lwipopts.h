@@ -1,10 +1,29 @@
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
 
-// Standard lwIP configuration for Raspberry Pi Pico W (threadsafe_background)
+// Dual-mode lwIP configuration for Raspberry Pi Pico W:
+// - FreeRTOS mode (MS_03_Project via pico_cyw43_arch_lwip_sys_freertos): NO_SYS = 0
+// - Bare-metal test mode (test_web_motor_ultrasonic via threadsafe_background): NO_SYS = 1
+#if defined(PICO_CYW43_ARCH_FREERTOS) && PICO_CYW43_ARCH_FREERTOS
+#define NO_SYS                      0
+#define LWIP_SOCKET                 0
+#define LWIP_NETCONN                0
+#define LWIP_TCPIP_CORE_LOCKING_INPUT 1
+
+#define TCPIP_THREAD_STACKSIZE      1024
+#define DEFAULT_THREAD_STACKSIZE    1024
+#define DEFAULT_RAW_RECVMBOX_SIZE   8
+#define DEFAULT_UDP_RECVMBOX_SIZE   8
+#define DEFAULT_TCP_RECVMBOX_SIZE   8
+#define DEFAULT_ACCEPTMBOX_SIZE     8
+#define TCPIP_MBOX_SIZE             8
+#define TCPIP_THREAD_PRIO           4
+#define LWIP_TIMEVAL_PRIVATE        0
+#else
 #define NO_SYS                      1
 #define LWIP_SOCKET                 0
 #define LWIP_NETCONN                0
+#endif
 
 #define MEM_LIBC_MALLOC             0
 #define MEM_ALIGNMENT               4

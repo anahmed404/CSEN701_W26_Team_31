@@ -22,10 +22,48 @@ typedef struct {
 
 static struct tcp_pcb *ws_client = NULL;
 static conn_ctx_t *ws_ctx = NULL;
+#if defined(PICO_CYW43_ARCH_FREERTOS) && PICO_CYW43_ARCH_FREERTOS
+static QueueHandle_t ws_rx_queue = NULL;
+
+void web_server_set_rx_queue(QueueHandle_t rx_queue) {
+    cyw43_arch_lwip_begin();
+    ws_rx_queue = rx_queue;
+    cyw43_arch_lwip_end();
+}
+#endif
 static volatile bool shoot_requested = false;
 static volatile bool code_received = false;
 static volatile int received_4_digit_code = 0;
 static volatile web_motor_cmd_t motor_cmd = WEB_MOTOR_STOP;
+
+static void dispatch_rx_event(web_rx_event_type_t type, int code, web_motor_cmd_t mcmd) {
+#if defined(PICO_CYW43_ARCH_FREERTOS) && PICO_CYW43_ARCH_FREERTOS
+    if (ws_rx_queue != NULL) {
+        web_rx_event_t evt = {
+            .type = type,
+            .code = code,
+            .motor_cmd = mcmd
+        };
+        // Non-blocking send from lwIP TCPIP thread so networking never stalls.
+        (void)xQueueSend(ws_rx_queue, &evt, 0);
+        return;
+    }
+#endif
+    switch (type) {
+        case WEB_EVT_SHOOT:
+            shoot_requested = true;
+            break;
+        case WEB_EVT_CODE:
+            received_4_digit_code = code;
+            code_received = true;
+            break;
+        case WEB_EVT_MOTOR_CMD:
+            motor_cmd = mcmd;
+            break;
+        default:
+            break;
+    }
+}
 
 static void close_conn(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
     if (tpcb != NULL) {
@@ -36,7 +74,7 @@ static void close_conn(struct tcp_pcb *tpcb, conn_ctx_t *ctx) {
         if (tpcb == ws_client) {
             ws_client = NULL;
             ws_ctx = NULL;
-            motor_cmd = WEB_MOTOR_STOP;
+            dispatch_rx_event(WEB_EVT_MOTOR_CMD, 0, WEB_MOTOR_STOP);
         }
         tcp_close(tpcb);
     }
@@ -169,16 +207,15 @@ static err_t on_data_received(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, e
         bool is_close = false;
         if (decode_ws_frame(raw, raw_len, msg, sizeof(msg), &is_close)) {
             if (strcmp(msg, "SHOOT") == 0) {
-                shoot_requested = true;
+                dispatch_rx_event(WEB_EVT_SHOOT, 0, WEB_MOTOR_STOP);
             } else if (strncmp(msg, "CODE:", 5) == 0) {
-                received_4_digit_code = atoi(msg + 5);
-                code_received = true;
+                dispatch_rx_event(WEB_EVT_CODE, atoi(msg + 5), WEB_MOTOR_STOP);
             } else if (strcmp(msg, "MOTOR:FRONT") == 0) {
-                motor_cmd = WEB_MOTOR_FRONT;
+                dispatch_rx_event(WEB_EVT_MOTOR_CMD, 0, WEB_MOTOR_FRONT);
             } else if (strcmp(msg, "MOTOR:BACK") == 0) {
-                motor_cmd = WEB_MOTOR_BACK;
+                dispatch_rx_event(WEB_EVT_MOTOR_CMD, 0, WEB_MOTOR_BACK);
             } else if (strcmp(msg, "MOTOR:STOP") == 0) {
-                motor_cmd = WEB_MOTOR_STOP;
+                dispatch_rx_event(WEB_EVT_MOTOR_CMD, 0, WEB_MOTOR_STOP);
             }
         } else if (is_close) {
             close_conn(tpcb, ctx);
@@ -236,7 +273,7 @@ static void on_client_error(void *arg, err_t err){
         if (ctx->pcb == ws_client) {
             ws_client = NULL;
             ws_ctx = NULL;
-            motor_cmd = WEB_MOTOR_STOP;
+            dispatch_rx_event(WEB_EVT_MOTOR_CMD, 0, WEB_MOTOR_STOP);
         }
         free(ctx);
     }
