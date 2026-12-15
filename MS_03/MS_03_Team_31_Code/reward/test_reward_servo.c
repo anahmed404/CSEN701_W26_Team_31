@@ -1,0 +1,46 @@
+#include <stdio.h>
+
+#include "hardware/pwm.h"
+#include "pico/stdlib.h"
+#include "reward.h"
+
+// Matches reward/reward.c exactly: 50 Hz PWM at 1 MHz tick.
+enum {
+    REWARD_SERVO_WRAP = 19999u,
+    REWARD_SERVO_CLOSED_US = 1500u, // 90 deg
+    REWARD_SERVO_OPEN_US = 500u,    // 0 deg
+    HOLD_MS = 3000u
+};
+
+static void reward_servo_write_us(uint16_t pulse_us)
+{
+    pwm_set_gpio_level(REWARD_SERVO_PIN, pulse_us);
+}
+
+int main(void)
+{
+    stdio_init_all();
+
+    gpio_set_function(REWARD_SERVO_PIN, GPIO_FUNC_PWM);
+    uint slice = pwm_gpio_to_slice_num(REWARD_SERVO_PIN);
+    pwm_set_clkdiv(slice, 125.0f); // 125 MHz / 125 = 1 MHz (1 us per tick)
+    pwm_set_wrap(slice, REWARD_SERVO_WRAP);
+    reward_servo_write_us(REWARD_SERVO_CLOSED_US);
+    pwm_set_enabled(slice, true);
+
+    sleep_ms(2000);
+    printf("Reward servo open/close test started on GP%u (Pin 17)\n",
+           (unsigned)REWARD_SERVO_PIN);
+
+    while (true) {
+        printf("Reward servo: CLOSED (90 deg / %u us)\n",
+               (unsigned)REWARD_SERVO_CLOSED_US);
+        reward_servo_write_us(REWARD_SERVO_CLOSED_US);
+        sleep_ms(HOLD_MS);
+
+        printf("Reward servo: OPEN   (0 deg / %u us)\n",
+               (unsigned)REWARD_SERVO_OPEN_US);
+        reward_servo_write_us(REWARD_SERVO_OPEN_US);
+        sleep_ms(HOLD_MS);
+    }
+}

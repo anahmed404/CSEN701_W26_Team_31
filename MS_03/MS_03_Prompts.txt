@@ -1,0 +1,53 @@
+﻿# Milestone 3 — Sample Coding & Debugging Prompts (Team 31)
+
+[1] add a test file that when I press on button 1 the motor moves ccw, and button 2 it moves cw from the motor's pov not as if im looking at it from the front
+
+[2] ok now write a test file for the following:
+
+1. potentiometer moves the aiming servo as in the actual main.c while printing the angle in the terminal not on the web client.
+2. pressing button 1 opens the shooting servo as in main.c
+
+also tell me in this chat what the angles set for each lane is and the distances. print a table with: lane, distance, angle
+
+We actually implemented the woodwork model and stuff so there will be some tweaks probably
+
+[3] I want 12.5 degrees to be the center lane (90 degrees) so that left is 0 and right is 180 (we have 7 lanes, 1 center then three on each side.)
+
+Also switch the potentiometer polarity in code if possible
+
+Also when I press on button 1, the angle changes for some reason and it jitters then goes back. I have all sevos on one breadboard row with the 5v and a capacitor all in parallel
+
+[4] middle lane: 81
+left most: 121
+next: 107
+next: 93.5
+direct right of middle: 68
+next: 55
+next: 44
+
+opening shooting servo: should open for a split second. right now all balls fall down
+
+[5] i want the servo to sit at 10 degrees instead of 0 then open to 90 and close
+
+[6] make it sit at 12 with 100 delay
+
+[7] now make a test that button 1 moves motor front and button 2 back and the ultrasonic reads the distance so that we adjust it in main
+
+[8] add debugging statements to the test file so that we narrow down what's going on.
+
+also remove the distace printing for now
+
+[9] bring back the ultrasonic readings but dont make them so often
+
+[10] i wanna test the reward servo opening and closing to know what its doing. write a file that starts as if its closed then opens
+
+[11] make a button in the web interface that moves the motor front and back so I can check the distances and make a test file for it. the web and motor and ultrasonic
+
+[12] actually
+4
+12.5
+21
+26
+33.5
+42
+48

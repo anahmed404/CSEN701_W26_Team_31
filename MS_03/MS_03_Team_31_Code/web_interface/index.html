@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Remote Ballistic Calibrator</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 20px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 20px;
+    }
+
+    .header h1 { font-size: 1.15rem; font-weight: 700; }
+
+    .badge {
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--danger);
+    }
+
+    .badge.connected {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--success);
+    }
+
+    .banner {
+      display: none;
+      background: rgba(56, 189, 248, 0.15);
+      border: 2px solid var(--accent);
+      color: var(--accent);
+      text-align: center;
+      font-weight: 800;
+      font-size: 1.25rem;
+      letter-spacing: 0.08em;
+      padding: 14px;
+      border-radius: 12px;
+    }
+
+    .banner.show { display: block; }
+
+    /* Responsive Dashboard Grid */
+    .dashboard {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    .card-title {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    /* Telemetry */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      text-align: center;
+    }
+
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 8px;
+    }
+
+    .stat-label { font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; }
+    .stat-value { font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+
+    /* Aiming Dial */
+    .aim-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    svg.dial {
+      width: 100%;
+      max-width: 280px;
+      height: auto;
+      overflow: visible;
+    }
+
+    .angle-readout {
+      font-size: 1.75rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Shoot Button */
+    .btn-shoot {
+      width: 100%;
+      padding: 18px;
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      border: none;
+      border-radius: 12px;
+      background: var(--danger);
+      color: white;
+      cursor: pointer;
+      transition: transform 0.08s, filter 0.15s;
+    }
+
+    .btn-shoot:hover { filter: brightness(1.08); }
+    .btn-shoot:active { transform: scale(0.98); }
+    .btn-shoot:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Motor Jog Controls */
+    .motor-row {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .btn-motor {
+      padding: 14px 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .btn-motor:active { background: var(--accent); color: #0f172a; }
+    .btn-motor-stop { background: rgba(239, 68, 68, 0.15); border-color: var(--danger); color: var(--danger); }
+    .dist-readout {
+      text-align: center;
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Keypad */
+    .code-display {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      text-align: center;
+      font-size: 1.8rem;
+      font-weight: 700;
+      letter-spacing: 0.35em;
+      margin-bottom: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .key {
+      padding: 14px;
+      font-size: 1.15rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.1s;
+    }
+
+    .key:hover { background: #263349; }
+    .key:active { background: var(--border); }
+
+    .btn-clue {
+      width: 100%;
+      padding: 14px;
+      font-size: 1rem;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #0f172a;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+
+    .btn-clue:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-clue:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* PC / Desktop Layout */
+    @media (min-width: 768px) {
+      body {
+        align-items: center;
+        padding: 32px;
+      }
+
+      .container {
+        max-width: 920px;
+      }
+
+      .header h1 {
+        font-size: 1.3rem;
+      }
+
+      .dashboard {
+        grid-template-columns: 1.15fr 0.85fr;
+        align-items: stretch;
+      }
+
+      .keypad-card {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Remote Ballistic Calibrator</h1>
+      <span id="ws-status" class="badge">Disconnected</span>
+    </div>
+
+    <div id="calibrated-banner" class="banner">TARGET CALIBRATED</div>
+
+    <div class="dashboard">
+      <!-- Left Column: Telemetry, Aim Dial & Shoot -->
+      <div class="col">
+        <div class="card">
+          <div class="card-title">Target Telemetry</div>
+          <div class="stats">
+            <div class="stat-box">
+              <div class="stat-label">Tunnel</div>
+              <div id="tunnel-val" class="stat-value">--</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Hits</div>
+              <div id="hits-val" class="stat-value">0 / --</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Remaining</div>
+              <div id="rem-val" class="stat-value">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Launcher Aim (Live)</div>
+          <div class="aim-wrap">
+            <svg class="dial" viewBox="0 0 240 135">
+              <path d="M 20 120 A 100 100 0 0 1 220 120" fill="none" stroke="#334155" stroke-width="10" stroke-linecap="round" />
+              <text x="14" y="134" fill="#94a3b8" font-size="11">0°</text>
+              <text x="112" y="12" fill="#94a3b8" font-size="11">90°</text>
+              <text x="208" y="134" fill="#94a3b8" font-size="11">180°</text>
+              <g id="aim-needle" transform="rotate(90, 120, 120)">
+                <line x1="120" y1="120" x2="32" y2="120" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" />
+                <polygon points="24,120 38,113 38,127" fill="#38bdf8" />
+              </g>
+              <circle cx="120" cy="120" r="7" fill="#f8fafc" />
+            </svg>
+            <div id="angle-val" class="angle-readout">90.0°</div>
+          </div>
+        </div>
+
+        <button id="shoot-btn" class="btn-shoot" onclick="sendShoot()">SHOOT</button>
+
+        <div class="card">
+          <div class="card-title">Motor Jog &amp; Ultrasonic Distance</div>
+          <div id="dist-val" class="dist-readout">-- cm</div>
+          <div class="motor-row">
+            <button class="btn-motor" onpointerdown="sendMotor('BACK')" onpointerup="sendMotor('STOP')" onpointercancel="sendMotor('STOP')" onpointerleave="sendMotor('STOP')">&larr; BACK (CW)</button>
+            <button class="btn-motor btn-motor-stop" onclick="sendMotor('STOP')">STOP</button>
+            <button class="btn-motor" onpointerdown="sendMotor('FRONT')" onpointerup="sendMotor('STOP')" onpointercancel="sendMotor('STOP')" onpointerleave="sendMotor('STOP')">FRONT (CCW) &rarr;</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: 4-Digit Keypad -->
+      <div class="col">
+        <div class="card keypad-card">
+          <div>
+            <div class="card-title">Calibration Clue</div>
+            <div id="code-display" class="code-display">----</div>
+            <div class="keypad">
+              <button class="key" onclick="pressDigit('1')">1</button>
+              <button class="key" onclick="pressDigit('2')">2</button>
+              <button class="key" onclick="pressDigit('3')">3</button>
+              <button class="key" onclick="pressDigit('4')">4</button>
+              <button class="key" onclick="pressDigit('5')">5</button>
+              <button class="key" onclick="pressDigit('6')">6</button>
+              <button class="key" onclick="pressDigit('7')">7</button>
+              <button class="key" onclick="pressDigit('8')">8</button>
+              <button class="key" onclick="pressDigit('9')">9</button>
+              <button class="key" onclick="clearCode()">CLR</button>
+              <button class="key" onclick="pressDigit('0')">0</button>
+              <button class="key" onclick="backspaceCode()">DEL</button>
+            </div>
+          </div>
+          <button id="clue-btn" class="btn-clue" onclick="sendClue()" disabled>ENTER CLUE</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+    let enteredCode = "";
+
+    function connectWebSocket() {
+      const protocol = window.location.protocol === "https:" ? "wss://" : "ws://";
+      ws = new WebSocket(protocol + window.location.host + "/ws");
+
+      ws.onopen = () => {
+        const badge = document.getElementById("ws-status");
+        badge.textContent = "Connected";
+        badge.classList.add("connected");
+      };
+
+      ws.onclose = () => {
+        const badge = document.getElementById("ws-status");
+        badge.textContent = "Disconnected";
+        badge.classList.remove("connected");
+        setTimeout(connectWebSocket, 1500);
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+
+          if (data.type === "angle") {
+            const angle = Math.max(0, Math.min(180, Number(data.value)));
+            document.getElementById("angle-val").textContent = angle.toFixed(1) + "°";
+            document.getElementById("aim-needle").setAttribute("transform", `rotate(${angle}, 120, 120)`);
+          } 
+          else if (data.type === "tunnel") {
+            document.getElementById("tunnel-val").textContent = `${data.tun_num} (${data.dist}cm)`;
+          } 
+          else if (data.type === "hits") {
+            document.getElementById("hits-val").textContent = `${data.current} / ${data.target}`;
+            document.getElementById("rem-val").textContent = data.remaining;
+            if (data.target > 0 && data.remaining <= 0) {
+              document.getElementById("calibrated-banner").classList.add("show");
+            } else {
+              document.getElementById("calibrated-banner").classList.remove("show");
+            }
+          }
+          else if (data.type === "distance") {
+            const el = document.getElementById("dist-val");
+            if (data.cm === null || data.cm === undefined) {
+              el.textContent = "timeout";
+            } else {
+              el.textContent = Number(data.cm).toFixed(1) + " cm";
+            }
+          }
+        } catch (err) {
+          console.error("Invalid WS message:", event.data);
+        }
+      };
+    }
+
+    function updateCodeDisplay() {
+      document.getElementById("code-display").textContent = enteredCode.padEnd(4, "-");
+      document.getElementById("clue-btn").disabled = enteredCode.length !== 4;
+    }
+
+    function pressDigit(d) {
+      if (enteredCode.length < 4) {
+        enteredCode += d;
+        updateCodeDisplay();
+      }
+    }
+
+    function backspaceCode() {
+      enteredCode = enteredCode.slice(0, -1);
+      updateCodeDisplay();
+    }
+
+    function clearCode() {
+      enteredCode = "";
+      updateCodeDisplay();
+    }
+
+    function sendClue() {
+      if (enteredCode.length === 4 && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("CODE:" + enteredCode);
+      }
+    }
+
+    function sendShoot() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("SHOOT");
+      }
+    }
+
+    function sendMotor(dir) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("MOTOR:" + dir);
+      }
+    }
+
+    // Physical keyboard support for PC users
+    document.addEventListener("keydown", (e) => {
+      if (e.key >= "0" && e.key <= "9") pressDigit(e.key);
+      else if (e.key === "Backspace") backspaceCode();
+      else if (e.key === "Escape") clearCode();
+      else if (e.key === "Enter" && enteredCode.length === 4) sendClue();
+      else if (e.code === "Space") { e.preventDefault(); sendShoot(); }
+    });
+
+    connectWebSocket();
+  </script>
+</body>
+</html>
