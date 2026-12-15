@@ -511,6 +511,23 @@ static void vSupervisorTask(void *pvParameters)
 }
 
 /* ---- Task 3: DC Motor + Ultrasonic Target Positioning ------------------ */
+static void motor_set_direction(DCMotor_State *last_direction,
+                                DCMotor_State direction)
+{
+    if (*last_direction != DC_MOTOR_STATE_STOPPED &&
+        *last_direction != direction) {
+        DCMotor_Stop();
+        vTaskDelay(pdMS_TO_TICKS(DC_MOTOR_DIRECTION_DEADTIME_MS));
+    }
+
+    if (direction == DC_MOTOR_STATE_FORWARD) {
+        DCMotor_Forward(MOTOR_MOVE_SPEED_PCT);
+    } else {
+        DCMotor_Backward(MOTOR_MOVE_SPEED_PCT);
+    }
+    *last_direction = direction;
+}
+
 static void vMotorPosTask(void *pvParameters)
 {
     (void)pvParameters;
@@ -519,6 +536,8 @@ static void vMotorPosTask(void *pvParameters)
     bool active = false;
     int tunnel = 0;
     float target_cm = 0.0f;
+    /* Retain the last energized direction across stops to guard later reversals. */
+    DCMotor_State last_motor_direction = DC_MOTOR_STATE_STOPPED;
     TickType_t deadline_tick = 0;
     TickType_t last_wake = xTaskGetTickCount();
 
@@ -558,9 +577,11 @@ static void vMotorPosTask(void *pvParameters)
                 (void)xQueueSend(xSystemEventQueue, &done, pdMS_TO_TICKS(50));
                 continue;
             } else if (error > 0.0f) {
-                DCMotor_Backward(MOTOR_MOVE_SPEED_PCT);
+                motor_set_direction(&last_motor_direction,
+                                    DC_MOTOR_STATE_BACKWARD);
             } else {
-                DCMotor_Forward(MOTOR_MOVE_SPEED_PCT);
+                motor_set_direction(&last_motor_direction,
+                                    DC_MOTOR_STATE_FORWARD);
             }
         }
 
