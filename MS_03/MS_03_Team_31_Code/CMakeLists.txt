@@ -25,16 +25,24 @@ set(PICO_BOARD pico_w CACHE STRING "Board type")
 # Pull in Raspberry Pi Pico SDK
 include(pico_sdk_import.cmake)
 
-project(MS_02_Project C CXX ASM)
+project(MS_03_Project C CXX ASM)
+
+if(NOT DEFINED ENV{FREERTOS_KERNEL_PATH})
+    message(FATAL_ERROR
+        "FREERTOS_KERNEL_PATH is required for the MS3 RTOS build")
+endif()
+set(FREERTOS_KERNEL_PATH $ENV{FREERTOS_KERNEL_PATH})
+include(${FREERTOS_KERNEL_PATH}/portable/ThirdParty/GCC/RP2040/FreeRTOS_Kernel_import.cmake)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
 # Add executable with source files
-add_executable(MS_02_Project
+add_executable(MS_03_Project
     main.c
     web_interface/web_server.c
     dc_motor/dc_motor.c
+    dc_motor/dc_motor_task.c
     servo/servo.c
     launcher/launcher.c
     # Add other teammate source files here as they are implemented:
@@ -43,15 +51,15 @@ add_executable(MS_02_Project
     # peripherals/peripherals.c
 )
 
-pico_set_program_name(MS_02_Project "MS_02_Project")
-pico_set_program_version(MS_02_Project "0.2")
+pico_set_program_name(MS_03_Project "MS_03_Project")
+pico_set_program_version(MS_03_Project "1.0")
 
 # Enable USB serial output, disable UART
-pico_enable_stdio_uart(MS_02_Project 0)
-pico_enable_stdio_usb(MS_02_Project 1)
+pico_enable_stdio_uart(MS_03_Project 0)
+pico_enable_stdio_usb(MS_03_Project 1)
 
 # Link all required Pico libraries and drivers
-target_link_libraries(MS_02_Project PRIVATE
+target_link_libraries(MS_03_Project PRIVATE
     pico_stdlib
     pico_cyw43_arch_lwip_threadsafe_background   # lwIP TCP/IP stack with background processing
     pico_mbedtls                                 # SHA-1 and Base64 for WebSocket handshake
@@ -60,10 +68,12 @@ target_link_libraries(MS_02_Project PRIVATE
     hardware_adc                                 # Potentiometer analog input
     hardware_gpio                                # Buttons, LEDs, Limit Switch, Buzzer
     hardware_timer                               # Precise timing (Ultrasonic sensor)
+    FreeRTOS-Kernel
+    FreeRTOS-Kernel-Heap4
 )
 
 # Include paths for all team modules
-target_include_directories(MS_02_Project PRIVATE
+target_include_directories(MS_03_Project PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/web_interface
     ${CMAKE_CURRENT_LIST_DIR}/servo
@@ -80,7 +90,7 @@ target_include_directories(MS_02_Project PRIVATE
 )
 
 # Separate dummy actuator test executable. Build/flash this UF2 instead of
-# MS_02_Project while validating the DC motor.
+# MS3 firmware while validating the DC motor.
 add_executable(test_dc_motor
     dc_motor/test_dc_motor.c
     dc_motor/dc_motor.c
@@ -103,6 +113,26 @@ target_include_directories(test_dc_motor PRIVATE
 )
 
 pico_add_extra_outputs(test_dc_motor)
+
+add_executable(test_dc_motor_rtos
+    dc_motor/test_dc_motor_rtos.c
+    dc_motor/dc_motor.c
+    dc_motor/dc_motor_task.c
+)
+target_include_directories(test_dc_motor_rtos PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/dc_motor
+)
+target_link_libraries(test_dc_motor_rtos PRIVATE
+    pico_stdlib
+    hardware_pwm
+    hardware_gpio
+    FreeRTOS-Kernel
+    FreeRTOS-Kernel-Heap4
+)
+pico_enable_stdio_uart(test_dc_motor_rtos 0)
+pico_enable_stdio_usb(test_dc_motor_rtos 1)
+pico_add_extra_outputs(test_dc_motor_rtos)
 
 option(COMPONENT_TEST_COMMON_ANODE "Use a common-anode RGB LED in the bench test" OFF)
 
@@ -159,8 +189,8 @@ pico_enable_stdio_uart(test_reward 0)
 pico_enable_stdio_usb(test_reward 1)
 pico_add_extra_outputs(test_reward)
 
-# Wire Tawfik modules into the main MS_02 firmware.
-target_link_libraries(MS_02_Project PRIVATE
+# Wire team modules into the main MS3 firmware.
+target_link_libraries(MS_03_Project PRIVATE
     reward
     ultrasonic
     limit_switch
@@ -186,7 +216,7 @@ pico_enable_stdio_usb(test_components 1)
 pico_add_extra_outputs(test_components)
 
 # Generate UF2 and bin outputs
-pico_add_extra_outputs(MS_02_Project)
+pico_add_extra_outputs(MS_03_Project)
 
 # Standalone pin-check firmware: sets all used project GPIOs HIGH (3.3 V)
 add_executable(test_pins peripherals/test_pins.c)

@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include "dc_motor.h"
+#include "dc_motor_task.h"
 #include "launcher.h"
 #include "lcd_i2c.h"
 #include "limit_switch.h"
@@ -12,6 +13,9 @@
 #include "servo.h"
 #include "ultrasonic.h"
 #include "web_server.h"
+
+#include "FreeRTOS.h"
+#include "task.h"
 
 enum {
     AIM_SERVO_PIN = 0,   // GP0 (Pin 1), PWM Slice 0A
@@ -95,8 +99,10 @@ static void on_launcher_miss(void)
     printf("Shot missed (hit window expired)\n");
 }
 
-int main(void)
+static void app_task(void *parameters)
 {
+    (void)parameters;
+
     stdio_init_all();
     sleep_ms(2000);
 
@@ -123,7 +129,8 @@ int main(void)
     if (!wifi_ok) {
         printf("Failed to initialize web server after 3 attempts!\n");
         lcd_show_lines("WIFI FAILED!", "CHECK HOTSPOT");
-        return -1;
+        vTaskDelete(NULL);
+        return;
     }
     printf("Web server running at IP: %s\n", web_server_get_ip());
     lcd_show_ip_prompt();
@@ -132,7 +139,12 @@ int main(void)
     LimitSwitch_Init();
     PushButton_Init();
     Potentiometer_Init();
-    DCMotor_Init();
+    if (!DCMotorTask_Init()) {
+        printf("DC motor RTOS initialization failed\n");
+        lcd_show_lines("MOTOR INIT FAIL", "SYSTEM STOPPED");
+        vTaskDelete(NULL);
+        return;
+    }
     Reward_Init();
     Reward_SetHitsChangedCallback(on_hits_changed);
 
@@ -152,10 +164,8 @@ int main(void)
     bool prev_start = false;
     bool prev_reset = false;
 
-    bool positioning_active = false;
     float target_distance_cm = 0.0f;
     int active_tunnel = 0;
-    absolute_time_t position_deadline = nil_time;
     absolute_time_t next_position_poll = get_absolute_time();
 
     absolute_time_t next_angle_poll = get_absolute_time();
@@ -190,9 +200,8 @@ int main(void)
             Reward_SetRequiredHits((uint8_t)d2);
             launcher_arm((uint8_t)d1, (uint8_t)d2);
 
-            positioning_active = true;
-            position_deadline = make_timeout_time_ms(POSITION_TIMEOUT_MS);
             next_position_poll = get_absolute_time();
+            DCMotorTask_SetTarget(target_distance_cm);
 
             web_server_send_tunnel_info(active_tunnel, target_distance_cm);
             lcd_show_tunnel_status(active_tunnel, target_distance_cm, d2);
@@ -200,30 +209,31 @@ int main(void)
                    d1, target_distance_cm, d2);
         }
 
-        // Non-blocking DC motor target positioning using ultrasonic feedback
-        if (positioning_active && time_reached(next_position_poll)) {
+        // RTOS motor task receives ultrasonic samples and controls the motor.
+        if (time_reached(next_position_poll)) {
             next_position_poll = make_timeout_time_ms(POSITION_POLL_MS);
-
             float dist_cm = 0.0f;
             if (Ultrasonic_ReadCm(&dist_cm)) {
                 printf("Distance: %.1f cm (target=%.1f cm)\n", dist_cm, target_distance_cm);
-                float error = dist_cm - target_distance_cm;
-                if (fabsf(error) <= ULTRASONIC_DEFAULT_TOLERANCE_CM) {
-                    DCMotor_Stop();
-                    positioning_active = false;
-                    web_server_send_tunnel_info(active_tunnel, dist_cm);
-                    printf("Target positioned at %.1f cm\n", dist_cm);
-                } else if (error > 0.0f) {
-                    DCMotor_Backward(MOTOR_MOVE_SPEED_PCT);
-                } else {
-                    DCMotor_Forward(MOTOR_MOVE_SPEED_PCT);
-                }
+                DCMotorTask_SubmitDistance(dist_cm, true);
+            } else {
+                DCMotorTask_SubmitDistance(0.0f, false);
             }
+        }
 
-            if (positioning_active && time_reached(position_deadline)) {
-                DCMotor_Stop();
-                positioning_active = false;
-                printf("Target positioning timed out (target=%.1f cm)\n", target_distance_cm);
+        DCMotorStatus motor_status = DC_MOTOR_STATUS_IDLE;
+        if (DCMotorTask_PollStatus(&motor_status)) {
+            if (motor_status == DC_MOTOR_STATUS_REACHED) {
+                web_server_send_tunnel_info(active_tunnel, target_distance_cm);
+                lcd_show_lines("TARGET READY", "MOTOR STOPPED");
+                printf("Target positioned at %.1f cm\n", target_distance_cm);
+            } else if (motor_status == DC_MOTOR_STATUS_TIMEOUT) {
+                lcd_show_lines("TARGET TIMEOUT", "MOTOR STOPPED");
+                printf("Target positioning timed out (target=%.1f cm)\n",
+                       target_distance_cm);
+            } else if (motor_status == DC_MOTOR_STATUS_SENSOR_INVALID) {
+                lcd_show_lines("SENSOR ERROR", "MOTOR STOPPED");
+                printf("Ultrasonic sensor invalid or timed out\n");
             }
         }
 
@@ -257,8 +267,7 @@ int main(void)
         // Button 2 = reset (stops motor, resets launcher & reward box)
         bool reset = PushButton_IsPressed(PUSH_BUTTON_2_PIN);
         if (reset && !prev_reset) {
-            DCMotor_Stop();
-            positioning_active = false;
+            DCMotorTask_Reset();
             launcher_reset();
             Reward_Reset();
             lcd_show_ip_prompt();
@@ -268,6 +277,23 @@ int main(void)
 
         launcher_update();
         Reward_Poll();
-        sleep_ms(1);
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
+}
+
+int main(void)
+{
+    BaseType_t result = xTaskCreate(
+        app_task,
+        "app_supervisor",
+        2048,
+        NULL,
+        2,
+        NULL);
+    if (result != pdPASS) {
+        return -1;
+    }
+
+    vTaskStartScheduler();
+    for (;;) {}
 }
