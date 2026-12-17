@@ -7,10 +7,10 @@
 #include <stddef.h>
 #include "pico/stdlib.h"
 
-/* Aim angle (Servo 1) that points at each tunnel, index 0 = tunnel 1 (rightmost/closest).
- * Measured on the woodwork model with POT_INVERT=1, matched to distances_cm[] in main.c. */
+/* Logical aim angle (0 deg = left, 180 deg = right) for each tunnel, index 0 = tunnel 1 (leftmost).
+ * Mirrored from physical Servo 1 angles (logical = 180 - servo_angle), matched to distances_cm[] in main.c. */
 static float tunnel_angle[LAUNCHER_NUM_TUNNELS] = {
-    44.0f, 55.0f, 68.0f, 81.0f, 93.5f, 107.0f, 121.0f
+    59.0f, 73.0f, 86.5f, 99.0f, 112.0f, 125.0f, 136.0f
 };
 
 static launcher_config_t cfg;
@@ -19,8 +19,15 @@ static uint8_t  tunnel   = 0;      /* 1..7, 0 = none */
 static uint8_t  required = 0;      /* D2 */
 static uint8_t  hits     = 0;
 
-static bool     gate_is_open   = false;
-static uint32_t gate_close_at  = 0;   /* ms timestamp */
+typedef enum {
+    GATE_PHASE_IDLE = 0,
+    GATE_PHASE_QUEUE_DOWN,     /* queue arm going down to block remaining balls */
+    GATE_PHASE_SHOOT_OPEN,     /* shooting gate open to release the staged ball */
+    GATE_PHASE_SHOOT_SETTLE    /* shooting gate closing before queue goes back up */
+} gate_phase_t;
+
+static gate_phase_t gate_phase = GATE_PHASE_IDLE;
+static uint32_t phase_ends_at  = 0;   /* ms timestamp */
 static uint32_t window_ends_at = 0;   /* ms timestamp */
 
 /* Limit switch debounce */
@@ -37,15 +44,26 @@ static bool reached(uint32_t now, uint32_t deadline) {
     return (int32_t)(now - deadline) >= 0;
 }
 
-static void close_gate(void) {
-    servo_set_angle(cfg.gate, LAUNCHER_GATE_CLOSED_DEG);
-    gate_is_open = false;
+static void reset_gates(void) {
+    if (cfg.gate) {
+        servo_set_angle(cfg.gate, LAUNCHER_GATE_CLOSED_DEG);
+    }
+    if (cfg.queue) {
+        servo_set_angle(cfg.queue, LAUNCHER_QUEUE_UP_DEG);
+    }
+    gate_phase = GATE_PHASE_IDLE;
 }
 
 /* Returns true exactly once per debounced press (rising edge). */
 static bool switch_pressed_edge(uint32_t now) {
     if (cfg.hit_switch_pressed == NULL) return false;
     bool raw = cfg.hit_switch_pressed();
+    if (LAUNCHER_DEBOUNCE_MS == 0u) {
+        bool edge = raw && !sw_last_raw;
+        sw_last_raw = raw;
+        sw_stable = raw;
+        return edge;
+    }
     if (raw != sw_last_raw) {
         sw_last_raw = raw;
         sw_changed_at = now;
@@ -63,7 +81,7 @@ void launcher_init(const launcher_config_t *config) {
     tunnel = required = hits = 0;
     sw_stable = sw_last_raw = (cfg.hit_switch_pressed ? cfg.hit_switch_pressed() : false);
     sw_changed_at = now_ms();
-    close_gate();
+    reset_gates();
 }
 
 bool launcher_arm(uint8_t tunnel_index, uint8_t hits_required) {
@@ -72,7 +90,7 @@ bool launcher_arm(uint8_t tunnel_index, uint8_t hits_required) {
     tunnel = tunnel_index;
     required = hits_required;
     hits = 0;
-    close_gate();
+    reset_gates();
     state = LAUNCHER_READY;
     return true;
 }
@@ -81,16 +99,20 @@ float launcher_get_target_angle(void) {
     return tunnel ? tunnel_angle[tunnel - 1] : 0.0f;
 }
 
+static float current_logical_aim_deg(void) {
+    return 180.0f - servo_get_angle(cfg.aim);
+}
+
 bool launcher_is_aligned(void) {
     if (tunnel == 0) return false;
-    float err = servo_get_angle(cfg.aim) - launcher_get_target_angle();
+    float err = current_logical_aim_deg() - launcher_get_target_angle();
     if (err < 0) err = -err;
     return err <= LAUNCHER_ALIGN_TOL_DEG;
 }
 
 shoot_result_t launcher_shoot(float *error_deg) {
     if (error_deg) {
-        *error_deg = tunnel ? servo_get_angle(cfg.aim) - launcher_get_target_angle() : 0.0f;
+        *error_deg = tunnel ? current_logical_aim_deg() - launcher_get_target_angle() : 0.0f;
     }
     switch (state) {
         case LAUNCHER_DISARMED:    return SHOOT_NOT_ARMED;
@@ -101,10 +123,19 @@ shoot_result_t launcher_shoot(float *error_deg) {
     if (!launcher_is_aligned()) return SHOOT_MISALIGNED;
 
     uint32_t now = now_ms();
-    servo_set_angle(cfg.gate, LAUNCHER_GATE_OPEN_DEG);
-    gate_is_open   = true;
-    gate_close_at  = now + LAUNCHER_GATE_OPEN_MS;
-    window_ends_at = now + LAUNCHER_HIT_WINDOW_MS;
+    if (cfg.queue) {
+        /* 1. Queue goes DOWN to hold back the rest of the balls */
+        servo_set_angle(cfg.gate, LAUNCHER_GATE_CLOSED_DEG);
+        servo_set_angle(cfg.queue, LAUNCHER_QUEUE_DOWN_DEG);
+        gate_phase     = GATE_PHASE_QUEUE_DOWN;
+        phase_ends_at  = now + LAUNCHER_QUEUE_SETTLE_MS;
+        window_ends_at = now + LAUNCHER_QUEUE_SETTLE_MS + LAUNCHER_HIT_WINDOW_MS;
+    } else {
+        servo_set_angle(cfg.gate, LAUNCHER_GATE_OPEN_DEG);
+        gate_phase     = GATE_PHASE_SHOOT_OPEN;
+        phase_ends_at  = now + LAUNCHER_GATE_OPEN_MS;
+        window_ends_at = now + LAUNCHER_HIT_WINDOW_MS;
+    }
     state = LAUNCHER_SHOT_ACTIVE;
     return SHOOT_ACCEPTED;
 }
@@ -112,9 +143,37 @@ shoot_result_t launcher_shoot(float *error_deg) {
 void launcher_update(void) {
     uint32_t now = now_ms();
 
-    /* Gate closes on its own timer, whatever else is happening. */
-    if (gate_is_open && reached(now, gate_close_at)) {
-        close_gate();
+    /* Non-blocking sequence: queue DOWN -> shoot OPEN -> shoot CLOSE -> queue UP */
+    if (gate_phase != GATE_PHASE_IDLE && reached(now, phase_ends_at)) {
+        switch (gate_phase) {
+            case GATE_PHASE_QUEUE_DOWN:
+                servo_set_angle(cfg.gate, LAUNCHER_GATE_OPEN_DEG);
+                gate_phase     = GATE_PHASE_SHOOT_OPEN;
+                phase_ends_at  = now + LAUNCHER_GATE_OPEN_MS;
+                window_ends_at = now + LAUNCHER_HIT_WINDOW_MS;
+                break;
+
+            case GATE_PHASE_SHOOT_OPEN:
+                servo_set_angle(cfg.gate, LAUNCHER_GATE_CLOSED_DEG);
+                if (cfg.queue) {
+                    gate_phase    = GATE_PHASE_SHOOT_SETTLE;
+                    phase_ends_at = now + LAUNCHER_GATE_SETTLE_MS;
+                } else {
+                    gate_phase = GATE_PHASE_IDLE;
+                }
+                break;
+
+            case GATE_PHASE_SHOOT_SETTLE:
+                if (cfg.queue) {
+                    servo_set_angle(cfg.queue, LAUNCHER_QUEUE_UP_DEG);
+                }
+                gate_phase = GATE_PHASE_IDLE;
+                break;
+
+            case GATE_PHASE_IDLE:
+            default:
+                break;
+        }
     }
 
     /* Always run the debouncer so its state stays current,
@@ -139,7 +198,7 @@ void launcher_update(void) {
 }
 
 void launcher_reset(void) {
-    close_gate();
+    reset_gates();
     tunnel = required = hits = 0;
     state = LAUNCHER_DISARMED;
 }

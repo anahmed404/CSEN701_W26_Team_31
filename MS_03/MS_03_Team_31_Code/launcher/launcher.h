@@ -45,11 +45,15 @@
 /* ---- Tunable constants (adjust on the real build) ---------------------- */
 #define LAUNCHER_NUM_TUNNELS        7
 #define LAUNCHER_ALIGN_TOL_DEG      1.0f   /* +/-1 deg alignment rule */
-#define LAUNCHER_GATE_OPEN_DEG     90.0f
-#define LAUNCHER_GATE_CLOSED_DEG   12.0f
-#define LAUNCHER_GATE_OPEN_MS        75u   /* split-second pulse for ONE ball */
-#define LAUNCHER_HIT_WINDOW_MS     3000u   /* time for the ball to reach target */
-#define LAUNCHER_DEBOUNCE_MS         20u   /* limit switch debounce */
+#define LAUNCHER_QUEUE_UP_DEG       0.0f   /* queuing servo UP (resting/staging) */
+#define LAUNCHER_QUEUE_DOWN_DEG    90.0f   /* queuing servo DOWN (blocking next ball) */
+#define LAUNCHER_QUEUE_SETTLE_MS  250u     /* wait for queue arm to go down before shoot */
+#define LAUNCHER_GATE_OPEN_DEG     90.0f   /* shooting servo open angle */
+#define LAUNCHER_GATE_CLOSED_DEG   12.0f   /* shooting servo closed angle */
+#define LAUNCHER_GATE_OPEN_MS     250u     /* time shooting servo stays open */
+#define LAUNCHER_GATE_SETTLE_MS   250u     /* wait for shoot gate to close before queue goes up */
+#define LAUNCHER_HIT_WINDOW_MS   5000u     /* time for the ball to reach target */
+#define LAUNCHER_DEBOUNCE_MS        0u     /* limit switch already hardware-latched/debounced */
 
 typedef enum {
     LAUNCHER_DISARMED = 0,   /* no target set yet (before clue / after reset) */
@@ -68,7 +72,8 @@ typedef enum {
 
 typedef struct {
     Servo *aim;                                   /* Servo 1 (read its angle) */
-    Servo *gate;                                  /* Servo 2 (ball gate) */
+    Servo *gate;                                  /* Servo 2 (shooting gate) */
+    Servo *queue;                                 /* Servo 4 (queuing gate; optional, NULL = single-gate) */
 
     /* Raw limit switch read: return true while pressed. (Omar's driver) */
     bool (*hit_switch_pressed)(void);

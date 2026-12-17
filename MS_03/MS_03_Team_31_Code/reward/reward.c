@@ -7,8 +7,6 @@
 
 enum {
     REWARD_SERVO_WRAP = 19999u, // 20 ms period at 1 MHz tick
-    REWARD_SERVO_CLOSED_US = 1500u, // 90°
-    REWARD_SERVO_OPEN_US = 500u,    // 0°
     REWARD_OPEN_MS = 2000u
 };
 
@@ -17,11 +15,48 @@ static uint8_t required_hits;
 static bool complete;
 static bool box_open;
 static absolute_time_t box_close_deadline;
+static uint16_t servo_current_us = REWARD_SERVO_CLOSED_US;
+static uint16_t servo_start_us = REWARD_SERVO_CLOSED_US;
+static uint16_t servo_target_us = REWARD_SERVO_CLOSED_US;
+static absolute_time_t servo_move_start;
+static bool servo_moving;
 static Reward_HitsChangedFn hits_changed;
 
 static void servo_write_us(uint16_t pulse_us)
 {
+    servo_current_us = pulse_us;
     pwm_set_gpio_level(REWARD_SERVO_PIN, pulse_us);
+}
+
+static void servo_start_ramp(uint16_t target_us)
+{
+    servo_start_us = servo_current_us;
+    servo_target_us = target_us;
+    servo_move_start = get_absolute_time();
+    servo_moving = (servo_start_us != servo_target_us);
+}
+
+static void servo_update_ramp(void)
+{
+    if (!servo_moving) {
+        return;
+    }
+
+    int64_t elapsed_us = absolute_time_diff_us(servo_move_start, get_absolute_time());
+    const int64_t duration_us = (int64_t)REWARD_SERVO_MOVE_MS * 1000;
+    if (elapsed_us >= duration_us) {
+        servo_write_us(servo_target_us);
+        servo_moving = false;
+        return;
+    }
+    if (elapsed_us < 0) {
+        elapsed_us = 0;
+    }
+
+    float t = (float)elapsed_us / (float)duration_us;
+    float eased = t * t * (3.0f - 2.0f * t); // smoothstep ease-in / ease-out
+    float pos = (float)servo_start_us + eased * ((float)servo_target_us - (float)servo_start_us);
+    servo_write_us((uint16_t)(pos + 0.5f));
 }
 
 static void servo_init(void)
@@ -94,14 +129,14 @@ static void play_victory_jingle(void)
 
 static void open_reward_box(void)
 {
-    servo_write_us(REWARD_SERVO_OPEN_US);
+    servo_start_ramp(REWARD_SERVO_OPEN_US);
     box_open = true;
-    box_close_deadline = make_timeout_time_ms(REWARD_OPEN_MS);
+    box_close_deadline = make_timeout_time_ms(REWARD_SERVO_MOVE_MS + REWARD_OPEN_MS);
 }
 
 static void close_reward_box(void)
 {
-    servo_write_us(REWARD_SERVO_CLOSED_US);
+    servo_start_ramp(REWARD_SERVO_CLOSED_US);
     box_open = false;
 }
 
@@ -169,6 +204,7 @@ Reward_HitResult Reward_RegisterHit(void)
 
 void Reward_Poll(void)
 {
+    servo_update_ramp();
     if (box_open && time_reached(box_close_deadline)) {
         close_reward_box();
     }

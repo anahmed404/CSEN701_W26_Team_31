@@ -49,18 +49,20 @@
 enum {
     AIM_SERVO_PIN = 0,         /* GP0 (Pin 1), PWM Slice 0A */
     GATE_SERVO_PIN = 1,        /* GP1 (Pin 2), PWM Slice 0B */
+    QUEUE_SERVO_PIN = 9,       /* GP9 (Pin 12), PWM Slice 4B */
     LAUNCHER_PERIOD_MS = 5,
     BUTTON_PERIOD_MS = 20,
     DISPLAY_POLL_MS = 20,
     AIM_PERIOD_MS = 50,
     ANGLE_KEEPALIVE_MS = 500,
     POSITION_POLL_MS = 60,
-    POSITION_TIMEOUT_MS = 10000,
     MOTOR_MOVE_SPEED_PCT = 85,
-    POT_AVG_SAMPLES = 8
+    POT_AVG_SAMPLES = 16
 };
 
 #define POT_INVERT 1
+#define AIM_EMA_ALPHA    0.25f
+#define AIM_DEADBAND_DEG 0.8f
 
 /* Wi-Fi STA credentials */
 #define WIFI_SSID     "Ahmed"
@@ -186,6 +188,7 @@ static EventGroupHandle_t xSystemEvents;
 
 static Servo aim_servo;
 static Servo gate_servo;
+static Servo queue_servo;
 
 /* ---- FreeRTOS diagnostic hooks ----------------------------------------- */
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
@@ -273,8 +276,8 @@ static uint16_t read_pot_averaged(void)
 
 static float tunnel_to_distance_cm(int tunnel)
 {
-    /* Measured on the woodwork model (Lane 1 = rightmost/closest -> Lane 7 = leftmost/farthest) */
-    static const float distances_cm[7] = {4.0f, 12.5f, 21.0f, 26.0f, 33.5f, 42.0f, 48.0f};
+    /* Measured on the woodwork model (Lane 1 = leftmost/farthest -> Lane 7 = rightmost/closest) */
+    static const float distances_cm[7] = {46.0f, 40.0f, 33.5f, 24.7f, 20.0f, 12.5f, 4.0f};
     if (tunnel < 1) {
         tunnel = 1;
     } else if (tunnel > 7) {
@@ -538,12 +541,12 @@ static void vMotorPosTask(void *pvParameters)
     float target_cm = 0.0f;
     /* Retain the last energized direction across stops to guard later reversals. */
     DCMotor_State last_motor_direction = DC_MOTOR_STATE_STOPPED;
-    TickType_t deadline_tick = 0;
     TickType_t last_wake = xTaskGetTickCount();
+    TickType_t next_dist_log = last_wake;
 
     for (;;) {
         motor_cmd_t cmd;
-        TickType_t wait_ticks = active ? 0 : portMAX_DELAY;
+        TickType_t wait_ticks = active ? 0 : pdMS_TO_TICKS(1000);
         while (xQueueReceive(xMotorCmdQueue, &cmd, wait_ticks) == pdTRUE) {
             wait_ticks = 0; /* Drain any queued commands before stepping */
             if (cmd.type == MOTOR_CMD_STOP) {
@@ -554,21 +557,32 @@ static void vMotorPosTask(void *pvParameters)
                 target_cm = cmd.target_cm;
                 active = true;
                 last_wake = xTaskGetTickCount();
-                deadline_tick = last_wake + pdMS_TO_TICKS(POSITION_TIMEOUT_MS);
+                next_dist_log = last_wake;
             }
         }
 
         if (!active) {
+            float idle_cm = 0.0f;
+            if (Ultrasonic_ReadCm(&idle_cm)) {
+                log_printf("Distance: %.1f cm\n", idle_cm);
+            } else {
+                log_printf("Distance: timeout\n");
+            }
             continue;
         }
 
         float dist_cm = 0.0f;
         if (Ultrasonic_ReadCm(&dist_cm)) {
-            log_printf("Distance: %.1f cm (target=%.1f cm)\n", dist_cm, target_cm);
+            TickType_t now = xTaskGetTickCount();
+            if ((int32_t)(now - next_dist_log) >= 0) {
+                log_printf("Distance: %.1f cm (target=%.1f cm)\n", dist_cm, target_cm);
+                next_dist_log = now + pdMS_TO_TICKS(1000);
+            }
             float error = dist_cm - target_cm;
             if (fabsf(error) <= ULTRASONIC_DEFAULT_TOLERANCE_CM) {
                 DCMotor_Stop();
                 active = false;
+                log_printf("Distance: %.1f cm (target=%.1f cm REACHED)\n", dist_cm, target_cm);
                 sys_event_t done = {
                     .type = SYS_EVT_POS_DONE,
                     .arg1 = tunnel,
@@ -577,24 +591,14 @@ static void vMotorPosTask(void *pvParameters)
                 (void)xQueueSend(xSystemEventQueue, &done, pdMS_TO_TICKS(50));
                 continue;
             } else if (error > 0.0f) {
-                motor_set_direction(&last_motor_direction,
-                                    DC_MOTOR_STATE_BACKWARD);
-            } else {
+                /* Too far (dist > target) -> move closer */
                 motor_set_direction(&last_motor_direction,
                                     DC_MOTOR_STATE_FORWARD);
+            } else {
+                /* Too close (dist < target) -> move farther */
+                motor_set_direction(&last_motor_direction,
+                                    DC_MOTOR_STATE_BACKWARD);
             }
-        }
-
-        if ((int32_t)(xTaskGetTickCount() - deadline_tick) >= 0) {
-            DCMotor_Stop();
-            active = false;
-            sys_event_t timeout_evt = {
-                .type = SYS_EVT_POS_TIMEOUT,
-                .arg1 = tunnel,
-                .arg_f = target_cm
-            };
-            (void)xQueueSend(xSystemEventQueue, &timeout_evt, pdMS_TO_TICKS(50));
-            continue;
         }
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(POSITION_POLL_MS));
@@ -609,6 +613,10 @@ static void vAimTask(void *pvParameters)
 
     TickType_t last_wake = xTaskGetTickCount();
     TickType_t next_keepalive = last_wake;
+    TickType_t next_angle_log = last_wake;
+    bool angle_initialized = false;
+    float filtered_angle = 90.0f;
+    float applied_angle = 90.0f;
     float last_sent_angle = -10.0f;
 
     for (;;) {
@@ -618,18 +626,37 @@ static void vAimTask(void *pvParameters)
 #else
         uint16_t mapped_raw = raw;
 #endif
-        float angle = ((float)mapped_raw * 180.0f) / (float)POTENTIOMETER_ADC_MAX;
+        float raw_angle = ((float)mapped_raw * 180.0f) / (float)POTENTIOMETER_ADC_MAX;
 
-        xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
-        servo_set_angle(&aim_servo, angle);
-        xSemaphoreGive(xAimServoMutex);
+        if (!angle_initialized) {
+            filtered_angle = raw_angle;
+            applied_angle = raw_angle;
+            angle_initialized = true;
+            xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
+            servo_set_angle(&aim_servo, applied_angle);
+            xSemaphoreGive(xAimServoMutex);
+        } else {
+            filtered_angle += AIM_EMA_ALPHA * (raw_angle - filtered_angle);
+            if (fabsf(filtered_angle - applied_angle) >= AIM_DEADBAND_DEG) {
+                applied_angle = filtered_angle;
+                xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
+                servo_set_angle(&aim_servo, applied_angle);
+                xSemaphoreGive(xAimServoMutex);
+            }
+        }
 
+        float display_angle = 180.0f - applied_angle;
         TickType_t now = xTaskGetTickCount();
-        if (fabsf(angle - last_sent_angle) >= 0.5f ||
+        if (fabsf(display_angle - last_sent_angle) >= 0.5f ||
             (int32_t)(now - next_keepalive) >= 0) {
-            web_tx_send_angle(angle);
-            last_sent_angle = angle;
+            web_tx_send_angle(display_angle);
+            last_sent_angle = display_angle;
             next_keepalive = now + pdMS_TO_TICKS(ANGLE_KEEPALIVE_MS);
+        }
+
+        if ((int32_t)(now - next_angle_log) >= 0) {
+            log_printf("Aim angle: %.1f deg\n", display_angle);
+            next_angle_log = now + pdMS_TO_TICKS(1000);
         }
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(AIM_PERIOD_MS));
@@ -756,11 +783,13 @@ int main(void)
 
     servo_init(&aim_servo, AIM_SERVO_PIN, 90.0f);
     servo_init(&gate_servo, GATE_SERVO_PIN, LAUNCHER_GATE_CLOSED_DEG);
+    servo_init(&queue_servo, QUEUE_SERVO_PIN, LAUNCHER_QUEUE_UP_DEG);
 
     const launcher_config_t launcher_cfg = {
         .aim = &aim_servo,
         .gate = &gate_servo,
-        .hit_switch_pressed = LimitSwitch_IsPressed,
+        .queue = &queue_servo,
+        .hit_switch_pressed = LimitSwitch_ConsumeHit,
         .on_hit = on_launcher_hit,
         .on_miss = on_launcher_miss,
         .on_complete = on_launcher_complete
