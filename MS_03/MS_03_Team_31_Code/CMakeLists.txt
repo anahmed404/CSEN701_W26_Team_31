@@ -277,6 +277,26 @@ pico_enable_stdio_uart(test_aim_shoot 0)
 pico_enable_stdio_usb(test_aim_shoot 1)
 pico_add_extra_outputs(test_aim_shoot)
 
+# Aim servo & potentiometer live diagnostic test
+add_executable(test_aim_diag
+    launcher/test_aim_diag.c
+    servo/servo.c
+)
+target_include_directories(test_aim_diag PRIVATE
+    ${CMAKE_CURRENT_LIST_DIR}
+    ${CMAKE_CURRENT_LIST_DIR}/servo
+)
+target_link_libraries(test_aim_diag PRIVATE
+    pico_stdlib
+    hardware_pwm
+    hardware_clocks
+    hardware_adc
+    potentiometer
+)
+pico_enable_stdio_uart(test_aim_diag 0)
+pico_enable_stdio_usb(test_aim_diag 1)
+pico_add_extra_outputs(test_aim_diag)
+
 # Motor + Ultrasonic calibration test: Button 1 = Front, Button 2 = Back, prints distance
 add_executable(test_motor_ultrasonic
     dc_motor/test_motor_ultrasonic.c
@@ -304,6 +324,13 @@ target_link_libraries(test_reward_servo PRIVATE pico_stdlib hardware_pwm)
 pico_enable_stdio_uart(test_reward_servo 0)
 pico_enable_stdio_usb(test_reward_servo 1)
 pico_add_extra_outputs(test_reward_servo)
+
+# Standalone piezo ADC peak monitor (GP27 / ADC1)
+add_executable(test_piezo limit_switch/test_piezo.c)
+target_link_libraries(test_piezo PRIVATE pico_stdlib hardware_adc)
+pico_enable_stdio_uart(test_piezo 0)
+pico_enable_stdio_usb(test_piezo 1)
+pico_add_extra_outputs(test_piezo)
 
 # Web + Motor + Ultrasonic calibration test
 add_executable(test_web_motor_ultrasonic

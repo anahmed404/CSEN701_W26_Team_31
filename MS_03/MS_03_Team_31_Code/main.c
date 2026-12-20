@@ -10,7 +10,8 @@
  *  - vMotorPosTask        (Prio +2, 60 ms active,    512 words): Closed-loop ultrasonic + DC motor target positioning with timeout.
  *  - vAimTask             (Prio +2, 50 ms periodic,  512 words): Averaged potentiometer ADC -> aiming servo + throttled angle telemetry.
  *  - vInputButtonTask     (Prio +1, 20 ms periodic,  512 words): Start (IP) and Reset push-button edge detection.
- *  - vDisplayFeedbackTask (Prio +1, 20 ms poll/evt,  768 words): Owns I2C LCD, RGB LED, buzzer chimes/victory jingle, & reward servo.
+ *  - vDisplayFeedbackTask (Prio +1, 20 ms poll/evt,  768 words): Owns I2C LCD, RGB LED, triggers buzzer melodies, & reward servo.
+ *  - vBuzzerTask          (Prio +1,  5 ms periodic,  256 words): Non-blocking passive buzzer melody playback (hit chime / Under the Sea).
  *
  * Synchronization Primitives (no unprotected shared globals):
  *  - Queues:      xWebRxQueue, xWebTxQueue, xSystemEventQueue, xMotorCmdQueue,
@@ -37,6 +38,7 @@
 #include "launcher.h"
 #include "lcd_i2c.h"
 #include "limit_switch.h"
+#include "passive_buzzer.h"
 #include "pico/stdlib.h"
 #include "potentiometer.h"
 #include "push_button.h"
@@ -53,16 +55,19 @@ enum {
     LAUNCHER_PERIOD_MS = 5,
     BUTTON_PERIOD_MS = 20,
     DISPLAY_POLL_MS = 20,
+    BUZZER_PERIOD_MS = 5,
     AIM_PERIOD_MS = 50,
     ANGLE_KEEPALIVE_MS = 500,
     POSITION_POLL_MS = 60,
     MOTOR_MOVE_SPEED_PCT = 85,
-    POT_AVG_SAMPLES = 16
+    POT_AVG_SAMPLES = 10
 };
 
-#define POT_INVERT 1
-#define AIM_EMA_ALPHA    0.25f
-#define AIM_DEADBAND_DEG 0.8f
+#define POT_INVERT 0
+#define AIM_EMA_ALPHA       0.20f
+#define AIM_DEADBAND_DEG    0.8f
+#define AIM_MAX_STEP_DEG    3.0f
+#define AIM_IDLE_DISABLE_MS 400u
 
 /* Wi-Fi STA credentials */
 #define WIFI_SSID     "Ahmed"
@@ -76,6 +81,7 @@ enum {
 #define PRIO_AIM        (tskIDLE_PRIORITY + 2)
 #define PRIO_BUTTONS    (tskIDLE_PRIORITY + 1)
 #define PRIO_DISPLAY    (tskIDLE_PRIORITY + 1)
+#define PRIO_BUZZER     (tskIDLE_PRIORITY + 1)
 
 /* Task stack sizes (in 32-bit words) */
 #define STACK_WEB_COMMS  2048
@@ -85,6 +91,7 @@ enum {
 #define STACK_MOTOR_POS  512
 #define STACK_AIM        512
 #define STACK_BUTTONS    512
+#define STACK_BUZZER     256
 
 /* Event group bits */
 #define EVT_WIFI_READY (1u << 0)
@@ -265,11 +272,15 @@ static void web_tx_send_hits(int current, int target)
     (void)xQueueSend(xWebTxQueue, &msg, pdMS_TO_TICKS(50));
 }
 
+/* Spread 10 samples over 20 ms (1 full 50 Hz servo/AC cycle) non-blockingly to cancel rail ripple. */
 static uint16_t read_pot_averaged(void)
 {
     uint32_t sum = 0;
     for (int i = 0; i < POT_AVG_SAMPLES; i++) {
         sum += Potentiometer_ReadRaw();
+        if (i + 1 < POT_AVG_SAMPLES) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+        }
     }
     return (uint16_t)(sum / POT_AVG_SAMPLES);
 }
@@ -614,8 +625,11 @@ static void vAimTask(void *pvParameters)
     TickType_t last_wake = xTaskGetTickCount();
     TickType_t next_keepalive = last_wake;
     TickType_t next_angle_log = last_wake;
+    TickType_t servo_idle_at = last_wake;
     bool angle_initialized = false;
+    bool servo_active = false;
     float filtered_angle = 90.0f;
+    float target_angle = 90.0f;
     float applied_angle = 90.0f;
     float last_sent_angle = -10.0f;
 
@@ -627,26 +641,46 @@ static void vAimTask(void *pvParameters)
         uint16_t mapped_raw = raw;
 #endif
         float raw_angle = ((float)mapped_raw * 180.0f) / (float)POTENTIOMETER_ADC_MAX;
+        TickType_t now = xTaskGetTickCount();
 
         if (!angle_initialized) {
             filtered_angle = raw_angle;
+            target_angle = raw_angle;
             applied_angle = raw_angle;
             angle_initialized = true;
             xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
             servo_set_angle(&aim_servo, applied_angle);
             xSemaphoreGive(xAimServoMutex);
+            servo_active = true;
+            servo_idle_at = now + pdMS_TO_TICKS(AIM_IDLE_DISABLE_MS);
         } else {
             filtered_angle += AIM_EMA_ALPHA * (raw_angle - filtered_angle);
-            if (fabsf(filtered_angle - applied_angle) >= AIM_DEADBAND_DEG) {
-                applied_angle = filtered_angle;
+            if (fabsf(filtered_angle - target_angle) >= AIM_DEADBAND_DEG) {
+                target_angle = filtered_angle;
+            }
+
+            float delta = target_angle - applied_angle;
+            if (fabsf(delta) > 0.05f) {
+                if (delta > AIM_MAX_STEP_DEG) {
+                    delta = AIM_MAX_STEP_DEG;
+                } else if (delta < -AIM_MAX_STEP_DEG) {
+                    delta = -AIM_MAX_STEP_DEG;
+                }
+                applied_angle += delta;
                 xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
                 servo_set_angle(&aim_servo, applied_angle);
                 xSemaphoreGive(xAimServoMutex);
+                servo_active = true;
+                servo_idle_at = now + pdMS_TO_TICKS(AIM_IDLE_DISABLE_MS);
+            } else if (servo_active && (int32_t)(now - servo_idle_at) >= 0) {
+                xSemaphoreTake(xAimServoMutex, portMAX_DELAY);
+                servo_disable(&aim_servo);
+                xSemaphoreGive(xAimServoMutex);
+                servo_active = false;
             }
         }
 
         float display_angle = 180.0f - applied_angle;
-        TickType_t now = xTaskGetTickCount();
         if (fabsf(display_angle - last_sent_angle) >= 0.5f ||
             (int32_t)(now - next_keepalive) >= 0) {
             web_tx_send_angle(display_angle);
@@ -765,6 +799,18 @@ static void vDisplayFeedbackTask(void *pvParameters)
     }
 }
 
+/* ---- Task 8: Non-blocking Passive Buzzer Melody Playback --------------- */
+static void vBuzzerTask(void *pvParameters)
+{
+    (void)pvParameters;
+    TickType_t last_wake = xTaskGetTickCount();
+
+    for (;;) {
+        PassiveBuzzer_Update();
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUZZER_PERIOD_MS));
+    }
+}
+
 /* ---- Entry Point ------------------------------------------------------- */
 int main(void)
 {
@@ -825,6 +871,7 @@ int main(void)
     xTaskCreate(vLauncherTask,        "Launcher",   STACK_LAUNCHER,   NULL, PRIO_LAUNCHER,   NULL);
     xTaskCreate(vInputButtonTask,     "Buttons",    STACK_BUTTONS,    NULL, PRIO_BUTTONS,    NULL);
     xTaskCreate(vDisplayFeedbackTask, "DispFeed",   STACK_DISPLAY,    NULL, PRIO_DISPLAY,    NULL);
+    xTaskCreate(vBuzzerTask,          "Buzzer",     STACK_BUZZER,     NULL, PRIO_BUZZER,     NULL);
 
     /* Start the FreeRTOS scheduler (never returns) */
     vTaskStartScheduler();
